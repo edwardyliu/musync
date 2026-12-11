@@ -26,7 +26,7 @@ function Home() {
       <AudioPreviewProvider>
         <div className="flex h-dvh flex-col overflow-hidden bg-background md:flex-row">
           <Sidebar />
-          <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <main className="safe-bottom safe-x flex min-h-0 flex-1 flex-col overflow-hidden md:pt-[env(safe-area-inset-top,0px)]">
             <SearchInterface
               search={{
                 query: search.q,

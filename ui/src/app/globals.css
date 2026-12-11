@@ -87,6 +87,7 @@
   html {
     @apply scroll-smooth antialiased;
     -webkit-text-size-adjust: 100%;
+    overscroll-behavior-y: none;
   }
 
   body {
@@ -95,6 +96,7 @@
       'rlig' 1,
       'calt' 1;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: none;
   }
 
   ::selection {
@@ -114,4 +116,13 @@
 
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-x {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+[data-sonner-toaster][data-y-position='top'] {
+  top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
 }

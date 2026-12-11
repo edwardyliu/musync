@@ -95,8 +95,9 @@ function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
-      <Card className="w-full max-w-md">
+    <div className="safe-top safe-bottom safe-x flex min-h-dvh flex-col bg-background">
+      <div className="flex flex-1 items-center justify-center px-4 py-8">
+        <Card className="w-full max-w-md">
         <CardHeader className="space-y-2">
           <div className="flex items-center gap-2">
             <div className="rounded-lg bg-primary/10 p-2">
@@ -218,6 +219,7 @@ function LoginPage() {
           )}
         </CardContent>
       </Card>
+      </div>
     </div>
   )
 }

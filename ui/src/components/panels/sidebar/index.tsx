@@ -95,65 +95,70 @@ export function Sidebar() {
   return (
     <>
       {/* Dedicated mobile top bar for iPhone mini -> iPhone Pro Max (<768px) */}
-      <header className="safe-top flex h-14 shrink-0 items-center justify-between border-b bg-card/85 px-3 backdrop-blur-md md:hidden">
-        <div className="flex min-w-0 items-center gap-2">
-          <Sheet open={isOpen} onOpenChange={setIsOpen}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" aria-label="Open menu">
-                <Menu className="h-5 w-5" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="w-[85vw] max-w-80 p-0">
-              <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
-              <SidebarContent
-                searchHistory={history}
-                downloadHistory={downloads}
-                onHistoryClick={handleHistoryClick}
-                onDownloadClick={setSelectedDownload}
-                onClearHistory={clearSearchHistory}
-                onClearPending={clearPendingDownloads}
-                onOpenAdmin={() => {
-                  setIsOpen(false)
-                  setAdminOpen(true)
-                }}
-                isCollapsed={false}
-              />
-            </SheetContent>
-          </Sheet>
-
+      {/* Keep safe-top on the outer header so env(safe-area-inset-top) extends the header
+          background behind the iOS status bar / Dynamic Island without squishing h-14 */}
+      <header className="safe-top safe-x shrink-0 border-b bg-card/85 backdrop-blur-md md:hidden">
+        <div className="flex h-14 items-center justify-between px-3">
           <div className="flex min-w-0 items-center gap-2">
-            <div className="rounded-lg bg-primary/10 p-1.5">
-              <Music2 className="h-4 w-4 text-primary" />
-            </div>
-            <span className="truncate text-sm font-semibold tracking-tight">MuSync</span>
-            <span className="hidden truncate rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground min-[390px]:inline">
-              /{user.folder_name}
-            </span>
-          </div>
-        </div>
+            <Sheet open={isOpen} onOpenChange={setIsOpen}>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" aria-label="Open menu">
+                  <Menu className="h-5 w-5" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left" hideCloseButton className="w-[85vw] max-w-80 p-0">
+                <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
+                <SidebarContent
+                  searchHistory={history}
+                  downloadHistory={downloads}
+                  onHistoryClick={handleHistoryClick}
+                  onDownloadClick={setSelectedDownload}
+                  onClearHistory={clearSearchHistory}
+                  onClearPending={clearPendingDownloads}
+                  onOpenAdmin={() => {
+                    setIsOpen(false)
+                    setAdminOpen(true)
+                  }}
+                  onClose={() => setIsOpen(false)}
+                  isCollapsed={false}
+                />
+              </SheetContent>
+            </Sheet>
 
-        <div className="flex shrink-0 items-center gap-1">
-          {isMounted && (
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="rounded-lg bg-primary/10 p-1.5">
+                <Music2 className="h-4 w-4 text-primary" />
+              </div>
+              <span className="truncate text-sm font-semibold tracking-tight">MuSync</span>
+              <span className="hidden truncate rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground min-[390px]:inline">
+                /{user.folder_name}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {isMounted && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-10 w-10"
+                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                aria-label="Toggle theme"
+              >
+                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"
               className="h-10 w-10"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              aria-label="Toggle theme"
+              onClick={handleMobileScan}
+              disabled={scanning}
+              aria-label="Trigger Navidrome library scan"
             >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              <RefreshCw className={cn('h-4 w-4', scanning && 'animate-spin')} />
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-10 w-10"
-            onClick={handleMobileScan}
-            disabled={scanning}
-            aria-label="Trigger Navidrome library scan"
-          >
-            <RefreshCw className={cn('h-4 w-4', scanning && 'animate-spin')} />
-          </Button>
+          </div>
         </div>
       </header>
 
@@ -191,6 +196,7 @@ function SidebarContent({
   onClearHistory,
   onClearPending,
   onOpenAdmin,
+  onClose,
   isCollapsed = false,
   onToggleCollapse,
 }: {
@@ -201,6 +207,7 @@ function SidebarContent({
   onClearHistory: () => void
   onClearPending: () => void
   onOpenAdmin: () => void
+  onClose?: () => void
   isCollapsed?: boolean
   onToggleCollapse?: () => void
 }) {
@@ -212,10 +219,11 @@ function SidebarContent({
   }
 
   return (
-    <div className="safe-bottom flex h-full flex-col bg-card text-card-foreground">
+    <div className="safe-top safe-bottom flex h-full flex-col bg-card text-card-foreground">
       <SidebarHeader
         isCollapsed={isCollapsed}
         onToggleCollapse={onToggleCollapse}
+        onClose={onClose}
         mounted={mounted}
         theme={theme}
         onToggleTheme={toggleTheme}
