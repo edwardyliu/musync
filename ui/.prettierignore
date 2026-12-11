@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.output/
+.tanstack/
+.next/
+.vite/
+coverage/
+package-lock.json
+routeTree.gen.ts

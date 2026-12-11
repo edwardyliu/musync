@@ -1,0 +1,13 @@
+# Local runtime data, coverage & secrets
+.env
+.env.local
+.env.development
+.env.production
+.coverage
+coverage/
+data/
+music/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db

@@ -1,0 +1,100 @@
+services:
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: musync-navidrome
+    user: "${PUID:-1000}:${PGID:-1000}"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:-UTC}
+      ND_DATAFOLDER: /data
+      # Default library points to the shared family folder.
+      # Per-user libraries (/music/alice, /music/bob, ...) are created automatically by
+      # `musync-api users create` (or manually under Settings -> Libraries in Navidrome).
+      ND_MUSICFOLDER: /music/${NAVIDROME_SHARED_FOLDER:-shared}
+      ND_SCANNER_ENABLED: "true"
+      # Real-time inotify watcher auto-discovers new downloads within 5s (in addition to
+      # MuSync's instant post-download Subsonic startScan trigger and 1h fallback scan).
+      ND_SCANNER_WATCHERWAIT: "5s"
+      ND_SCANSCHEDULE: "@every 1h"
+      ND_LOGLEVEL: info
+    volumes:
+      - ${NAVIDROME_DATA_DIR:-./data/navidrome}:/data
+      # Mounted read-only: MuSync API writes tagged MP3s; Navidrome only reads & streams
+      - ${MUSIC_DIR:-./music}:/music:ro
+    ports:
+      - "${BIND_IP:-0.0.0.0}:${NAVIDROME_PORT:-4533}:4533"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:4533/ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  musync-api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+      args:
+        PUID: ${PUID:-1000}
+        PGID: ${PGID:-1000}
+    container_name: musync-api
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=1G,noexec,nosuid
+    depends_on:
+      navidrome:
+        condition: service_healthy
+    # Intentionally NOT published to host ports: stays private on the Docker network.
+    # musync-ui proxies /api/* -> http://musync-api:8000 internally.
+    expose:
+      - "8000"
+    environment:
+      MUSYNC_ENV: production
+      MUSYNC_SECRET_KEY: ${MUSYNC_SECRET_KEY:?Set MUSYNC_SECRET_KEY in .env (min 32 chars)}
+      MUSYNC_DB_PATH: /data/musync.db
+      MUSYNC_TOTP_ISSUER: ${MUSYNC_TOTP_ISSUER:-MuSync}
+      MUSYNC_COOKIE_SECURE: ${MUSYNC_COOKIE_SECURE:-true}
+      MUSYNC_COOKIE_SAMESITE: ${MUSYNC_COOKIE_SAMESITE:-lax}
+      NAVIDROME_MUSIC_PATH: /music
+      NAVIDROME_SHARED_FOLDER: ${NAVIDROME_SHARED_FOLDER:-shared}
+      NAVIDROME_API_URL: http://navidrome:4533
+      NAVIDROME_USERNAME: ${NAVIDROME_USERNAME:-}
+      NAVIDROME_PASSWORD: ${NAVIDROME_PASSWORD:-}
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-https://musync.example.com}
+      API_MAX_CONCURRENT_DOWNLOADS: ${API_MAX_CONCURRENT_DOWNLOADS:-2}
+      API_TRUST_PROXY_HEADERS: "true"
+      API_DOCS_ENABLED: "false"
+    volumes:
+      - ${API_DATA_DIR:-./data/api}:/data
+      - ${MUSIC_DIR:-./music}:/music
+
+  musync-ui:
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api
+    container_name: musync-ui
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64M,noexec,nosuid
+    depends_on:
+      musync-api:
+        condition: service_healthy
+    environment:
+      API_INTERNAL_URL: http://musync-api:8000
+    ports:
+      - "${BIND_IP:-0.0.0.0}:${UI_PORT:-3000}:3000"

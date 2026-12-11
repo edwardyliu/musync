@@ -1,0 +1,9 @@
+node_modules/
+.output/
+.tanstack/
+.vite/
+dist/
+.env
+.env.*
+!.env.example
+.vscode/
