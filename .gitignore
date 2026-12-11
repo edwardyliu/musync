@@ -1,12 +1,38 @@
-# Local runtime data, coverage & secrets
+# Local secrets & environment files (never commit!)
 .env
-.env.local
-.env.development
-.env.production
-.coverage
-coverage/
+.env.*
+!.env.example
+*.env
+!*.env.example
+
+# Local homelab / Portainer overrides & deployment notes
+docker-compose.override.yml
+docker-compose.override.yaml
+docker-compose.*.local.yml
+docker-compose.homelab.yml
+deploy/local/
+
+# Runtime data, SQLite databases & media folders
 data/
 music/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Certificates & private keys
+*.pem
+*.key
+*.crt
+*.p12
+
+# Test coverage & local tool caches
+.coverage
+coverage/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
 
 # OS & editor artifacts
 .DS_Store
