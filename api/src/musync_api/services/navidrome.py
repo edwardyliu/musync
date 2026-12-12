@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import secrets
 import time
 from pathlib import Path
@@ -10,6 +11,16 @@ from typing import Any
 import requests
 
 from musync_api.configs import MuSyncConfig, NavidromeConfig
+
+# Subsonic token auth sends `u`, `t` (md5(password+salt)) and `s` as query parameters.
+# A token/salt pair is replayable, so it must never reach logs or API error messages —
+# but `requests` exceptions embed the full request URL in their string form.
+_SECRET_QUERY_PARAMS_RE = re.compile(r"([?&](?:u|t|s|p|token|password)=)[^&\s'\")]*", re.IGNORECASE)
+
+
+def redact_secrets(message: str) -> str:
+    """Mask credential-bearing query parameters inside an error message or URL."""
+    return _SECRET_QUERY_PARAMS_RE.sub(r"\1***", message)
 
 
 class NavidromeService:
@@ -78,8 +89,9 @@ class NavidromeService:
             self.logger.error("Navidrome %s returned error: %s", endpoint, err_msg)
             return False, err_msg
         except requests.RequestException as exc:
-            self.logger.error("Network error calling Navidrome %s: %s", endpoint, exc)
-            return False, str(exc)
+            safe_message = redact_secrets(str(exc))
+            self.logger.error("Network error calling Navidrome %s: %s", endpoint, safe_message)
+            return False, safe_message
         except ValueError as exc:
             self.logger.error("Invalid JSON from Navidrome %s: %s", endpoint, exc)
             return False, "Invalid JSON response from Navidrome"
@@ -160,7 +172,7 @@ class NavidromeService:
         try:
             self.ensure_user_folder(self._config.shared_folder)
         except Exception as exc:
-            self.logger.warning("Could not ensure shared folder: %s", exc)
+            self.logger.warning("Could not ensure shared folder: %s", redact_secrets(str(exc)))
 
         if not self.is_configured:
             self.logger.info(
@@ -340,8 +352,10 @@ class NavidromeService:
                     + (" (+ shared library)." if include_shared and shared_lib_id is not None else "."),
                 )
         except Exception as exc:
-            self.logger.warning("Navidrome user/library provisioning failed: %s", exc)
-            return False, f"Navidrome provisioning skipped ({exc})"
+            self.logger.warning(
+                "Navidrome user/library provisioning failed: %s", redact_secrets(str(exc))
+            )
+            return False, f"Navidrome provisioning skipped ({redact_secrets(str(exc))})"
 
 
 __all__ = [

@@ -6,8 +6,8 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { formatRelativeTime } from '@/lib/utils'
 import type { DownloadHistoryItem } from '@/types'
-import { formatDistanceToNow } from 'date-fns'
 import { Check, X, Loader2 } from 'lucide-react'
 
 interface DownloadDetailsModalProps {
@@ -70,9 +70,7 @@ export function DownloadDetailsModal({ item, onClose }: DownloadDetailsModalProp
 
             <div className="grid grid-cols-4 items-center gap-3">
               <span className="text-right font-medium text-muted-foreground">Time</span>
-              <span className="col-span-3">
-                {formatDistanceToNow(item.timestamp, { addSuffix: true })}
-              </span>
+              <span className="col-span-3">{formatRelativeTime(item.timestamp)}</span>
             </div>
 
             {item.message && (

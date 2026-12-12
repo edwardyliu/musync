@@ -19,6 +19,14 @@ MuSync v1.0.0 is designed for exposure behind a TLS-terminating reverse proxy (e
 - **Anti-Abuse, CSRF & Payload Defenses**:
   - Memory-bounded sliding-window rate limiter honoring Cloudflare's `CF-Connecting-IP` header.
   - Origin verification on all state-changing API mutations (`POST`/`PUT`/`PATCH`/`DELETE`), 1 MB JSON payload ceiling (`413`), and strict `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex, nofollow`, and `HSTS` headers.
+  - The Origin check accepts configured `API_CORS_ORIGINS` plus the browser-facing host, which the UI proxy always overwrites into `X-Forwarded-Host` (cross-site pages cannot influence it).
+  - Rate-limit client IPs prefer `CF-Connecting-IP`, then proxy-set `X-Real-IP`, and only then the (client-forgeable) first `X-Forwarded-For` hop.
+- **Caching & Data Exposure**:
+  - Every API response defaults to `Cache-Control: no-store`; the service worker never intercepts `/api/*` or cross-origin requests, so no authenticated data is ever written to Cache Storage.
+  - SSR HTML, `sw.js` and the manifest are `no-cache`; only content-hashed `/assets/*` are cached long-term.
+  - Signing out clears device-local search history and download alerts (shared family devices).
+  - Subsonic token/salt query parameters are redacted from Navidrome error logs and messages.
+- **UI Server Headers**: CSP with **no inline scripts**: SSR pages get a fresh 128-bit `script-src 'nonce-…'` per response (stamped on TanStack Start's hydration scripts and the theme bootstrap script), all other responses allow only same-origin script files. Also `object-src 'none'`, `frame-ancestors 'none'`, `worker-src 'self'`, artwork-CDN-only `img-src`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy`, HSTS behind HTTPS, and a 1 MB streamed-body cap on proxied API requests (including chunked uploads).
 - **SSRF & Filesystem Isolation**:
   - `yt-dlp` source URLs reject non-HTTP(S) schemes and DNS-resolve-check against loopback, RFC 1918 private, and link-local/cloud metadata IPs.
   - Cover art fetches allow only vetted HTTPS music/video CDN hosts (`allow_redirects=False`, MIME check, 5 MB cap).

@@ -87,7 +87,13 @@
   html {
     @apply scroll-smooth antialiased;
     -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* No vertical rubber-band bounce / pull-to-refresh on the app shell (iOS 16+, Chrome). */
     overscroll-behavior-y: none;
+    /* Remove the grey flash iOS paints over tapped elements; :active styles replace it. */
+    -webkit-tap-highlight-color: transparent;
+    /* Fills the gaps outside the safe areas when the page is drawn under the notch. */
+    background-color: var(--background);
   }
 
   body {
@@ -95,8 +101,9 @@
     font-feature-settings:
       'rlig' 1,
       'calt' 1;
-    -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: none;
+    /* Disables double-tap-to-zoom (and its 300ms click delay) while keeping pinch zoom. */
+    touch-action: manipulation;
   }
 
   ::selection {
@@ -107,15 +114,69 @@
   a,
   [role='button'] {
     @apply touch-manipulation;
+    /* Long-press on a control should not open the iOS link/image preview sheet. */
+    -webkit-touch-callout: none;
+  }
+
+  /* Scroll containers inside the fixed-height shell must not chain their overscroll to
+     the page (prevents the whole app from rubber-banding at list ends on iOS). */
+  [data-slot='scroll-area-viewport'] {
+    overscroll-behavior: contain;
   }
 }
 
+/* ---------------------------------------------------------------------------------
+ * iOS Safari / installed-PWA adjustments (unlayered so they win over utilities)
+ * ------------------------------------------------------------------------------- */
+
+/* iOS zooms the page when focusing a form control whose font-size is < 16px, and never
+   zooms back out. Force 16px on touch devices regardless of utility classes (text-sm etc).
+   Desktop pointers keep the denser design sizes. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* `black-translucent` status bar text is always white. In the light theme, paint a dark
+   scrim behind the status bar so the clock/battery stay legible in the installed app. */
+@media (display-mode: standalone) {
+  html:not(.dark) body::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: env(safe-area-inset-top, 0px);
+    background: oklch(0.22 0.02 60 / 0.92);
+    z-index: 100;
+    pointer-events: none;
+  }
+}
+
+/* Pre-iOS 15.4 Safari has no dynamic viewport units; fall back to the static viewport. */
+@supports not (height: 100dvh) {
+  .h-dvh {
+    height: 100vh;
+    height: -webkit-fill-available;
+  }
+  .min-h-dvh {
+    min-height: 100vh;
+    min-height: -webkit-fill-available;
+  }
+}
+
+/* Safe-area padding helpers for edge-anchored chrome (requires viewport-fit=cover). */
 .safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-left {
+  padding-left: env(safe-area-inset-left, 0px);
 }
 
 .safe-x {
@@ -125,4 +186,10 @@
 
 [data-sonner-toaster][data-y-position='top'] {
   top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }

@@ -7,3 +7,6 @@ dist/
 .env.*
 !.env.example
 .vscode/
+coverage/
+**/__tests__/
+*.tsbuildinfo

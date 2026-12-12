@@ -72,17 +72,24 @@ def reset_dependencies() -> None:
 
 
 def get_client_ip(request: Request, config: configs.MuSyncConfig) -> str:
+    """Best-effort client IP for rate limiting and session audit logs.
+
+    Precedence (when ``API_TRUST_PROXY_HEADERS`` is on):
+    1. ``CF-Connecting-IP`` — set by Cloudflare, which overwrites any client-supplied value.
+    2. ``X-Real-IP`` — set by Nginx Proxy Manager to the connecting peer (not client-controlled).
+    3. First ``X-Forwarded-For`` hop — appended-to by proxies, so its first entry *can* be
+       forged by clients; used only when no proxy sets one of the headers above.
+    """
     if config.api.trust_proxy_headers:
-        # Prefer Cloudflare's verified client IP header when behind Cloudflare Proxied DNS.
         cf_ip = request.headers.get("cf-connecting-ip")
         if cf_ip:
             return cf_ip.strip()
-        forwarded_for = request.headers.get("x-forwarded-for")
-        if forwarded_for:
-            return forwarded_for.split(",")[0].strip()
         real_ip = request.headers.get("x-real-ip")
         if real_ip:
             return real_ip.strip()
+        forwarded_for = request.headers.get("x-forwarded-for")
+        if forwarded_for:
+            return forwarded_for.split(",")[0].strip()
     return request.client.host if request.client else "unknown"
 
 

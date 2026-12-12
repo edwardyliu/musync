@@ -1,12 +1,40 @@
 from __future__ import annotations
 
+import logging
 from unittest.mock import MagicMock, patch
+
+import requests
 
 from musync_api import configs
 from musync_api.services import NavidromeService
+from musync_api.services.navidrome import redact_secrets
 
 
 class TestNavidromeService:
+    def test_redact_secrets_masks_subsonic_credentials(self):
+        url = "http://navidrome:4533/rest/startScan.view?u=navadmin&t=5f4dcc3b5aa765d6&s=abc123&v=1.16.1"
+        redacted = redact_secrets(f"Max retries exceeded with url: {url} (Caused by X)")
+        assert "5f4dcc3b5aa765d6" not in redacted
+        assert "abc123" not in redacted
+        assert "navadmin" not in redacted
+        assert "t=***" in redacted and "s=***" in redacted and "v=1.16.1" in redacted
+
+    def test_network_errors_never_log_subsonic_token(self, isolated_env, caplog):
+        service = NavidromeService(musync_config=configs.get_config())
+        leaked = requests.ConnectionError(
+            "HTTPConnectionPool(host='navidrome'): Max retries exceeded with url: "
+            "/rest/startScan.view?u=navadmin&t=deadbeefcafebabe&s=0011223344556677&f=json"
+        )
+        with (
+            caplog.at_level(logging.ERROR),
+            patch("musync_api.services.navidrome.requests.get", side_effect=leaked),
+        ):
+            ok, message = service._call_subsonic("startScan.view")
+        assert ok is False
+        assert "deadbeefcafebabe" not in message
+        assert "deadbeefcafebabe" not in caplog.text
+        assert "0011223344556677" not in caplog.text
+
     def test_verify_checks_subsonic_json_status(self, isolated_env):
         service = NavidromeService(musync_config=configs.get_config())
 

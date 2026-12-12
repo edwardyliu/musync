@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { Image as ImageIcon } from 'lucide-react'
+
+import { useAuth } from '@/components/auth/auth-guard'
+import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -18,29 +18,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { useAuth } from '@/components/auth-guard'
-import { initiateDownload } from '@/lib/api'
-import { extractApiError } from '@/lib/utils'
-import { useStore } from '@/store/useStore'
-import { toast } from 'sonner'
-import type {
-  DownloadQuality,
-  LibraryScope,
-  MediaCategory,
-  TrackMetadataInput,
-} from '@/types'
+import { useTrackedDownload } from '@/hooks/use-tracked-download'
+import type { DownloadPrefill } from '@/lib/media'
+import { buildTrackMetadata, defaultQualityFor, deriveInitialAlbumArtist } from '@/lib/metadata'
+import type { DownloadQuality, LibraryScope, MediaCategory } from '@/types'
 
-export interface DownloadPrefill {
-  title: string
-  artist: string
-  albumArtist?: string | null
-  album?: string | null
-  trackNumber?: number | null
-  releaseDate?: string | null
-  genre?: string | null
-  artworkUrl?: string | null
-  category?: MediaCategory
-}
+import {
+  ArtworkUrlField,
+  CheckboxOption,
+  LibraryScopeSelect,
+  QualitySelect,
+  TagField,
+} from './download-fields'
+
+export type { DownloadPrefill }
 
 interface DownloadModalProps {
   isOpen: boolean
@@ -49,21 +40,14 @@ interface DownloadModalProps {
   prefill?: DownloadPrefill
 }
 
-function deriveInitialAlbumArtist(prefill?: DownloadPrefill): string {
-  if (prefill?.albumArtist?.trim()) return prefill.albumArtist.trim()
-  const firstArtist = prefill?.artist
-    ?.split(',')
-    .map((s) => s.trim())
-    .find(Boolean)
-  return firstArtist ?? ''
-}
-
+/** Single track / podcast episode download with fully editable Navidrome ID3 tags. */
 export function DownloadModal({ isOpen, onClose, sourceUrl, prefill }: DownloadModalProps) {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] w-[95vw] max-w-[520px] overflow-y-auto">
+      <DialogContent className="w-[95vw] max-w-[520px]">
         {isOpen && (
           <DownloadModalForm
+            // Fresh form state for every opened item.
             key={`${sourceUrl}:${prefill?.title ?? ''}:${prefill?.category ?? 'music'}`}
             onClose={onClose}
             sourceUrl={sourceUrl}
@@ -85,9 +69,7 @@ function DownloadModalForm({
   prefill?: DownloadPrefill
 }) {
   const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const { addPendingDownload, updatePendingDownload, removePendingDownload } = useStore()
-
+  const startDownload = useTrackedDownload()
   const initialCategory: MediaCategory = prefill?.category ?? 'music'
 
   const [title, setTitle] = useState(prefill?.title ?? '')
@@ -104,98 +86,49 @@ function DownloadModalForm({
   const [artworkUrl, setArtworkUrl] = useState(prefill?.artworkUrl ?? '')
   const [category, setCategory] = useState<MediaCategory>(initialCategory)
   const [libraryScope, setLibraryScope] = useState<LibraryScope>('personal')
-  const [quality, setQuality] = useState<DownloadQuality>(
-    initialCategory === 'podcast' ? '128' : '192',
-  )
+  const [quality, setQuality] = useState<DownloadQuality>(defaultQualityFor(initialCategory))
   const [autoScan, setAutoScan] = useState(true)
   const [force, setForce] = useState(false)
 
+  const isPodcast = category === 'podcast'
+
   const handleCategoryChange = (nextCategory: MediaCategory) => {
     setCategory(nextCategory)
-    if (nextCategory === 'podcast' && !genre.trim()) {
-      setGenre('Podcast')
-    }
+    if (nextCategory === 'podcast' && !genre.trim()) setGenre('Podcast')
   }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-
-    const cleanArtists = artist
-      .split(',')
-      .map((name) => name.trim())
-      .filter(Boolean)
-
-    const parsedTrackNumber = Number.parseInt(trackNumber.trim(), 10)
-    const validTrackNumber =
-      !Number.isNaN(parsedTrackNumber) && parsedTrackNumber >= 1 && parsedTrackNumber <= 9999
-        ? parsedTrackNumber
-        : null
-
-    const metadata: TrackMetadataInput = {
-      name: title.trim(),
-      artists: cleanArtists.length > 0 ? cleanArtists : ['Unknown Artist'],
-      album_artist: albumArtist.trim() || cleanArtists[0] || null,
-      album: album.trim() || null,
-      track_number: validTrackNumber,
-      release_date: releaseDate.trim() || null,
-      genre: genre.trim() || (category === 'podcast' ? 'Podcast' : null),
-      artwork_url: artworkUrl.trim() || null,
+    const metadata = buildTrackMetadata({
+      title,
+      artist,
+      albumArtist,
+      album,
+      genre,
+      releaseDate,
+      trackNumber,
+      artworkUrl,
       category,
-    }
-
-    const downloadId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-    addPendingDownload({
-      id: downloadId,
-      timestamp: Date.now(),
-      status: 'pending',
-      trackName: metadata.name,
-      artist: metadata.artists.join(', '),
-      category,
-      libraryScope,
     })
-
     onClose()
-    toast.info(
-      `Downloading "${metadata.name}" to ${libraryScope === 'shared' ? 'Shared' : user.folder_name} library...`,
+    startDownload(
+      {
+        source_url: sourceUrl,
+        metadata,
+        quality,
+        force,
+        library_scope: libraryScope,
+        auto_scan: autoScan,
+      },
+      libraryScope === 'shared' ? 'Shared' : user.folder_name,
     )
-
-    initiateDownload({
-      source_url: sourceUrl,
-      metadata,
-      quality,
-      force,
-      library_scope: libraryScope,
-      auto_scan: autoScan,
-    })
-      .then((response) => {
-        queryClient.invalidateQueries({ queryKey: ['downloads', 'history'] })
-        if (response.success) {
-          removePendingDownload(downloadId)
-          toast.success(`Saved: ${response.relative_path || metadata.name}`)
-        } else {
-          updatePendingDownload(downloadId, {
-            status: 'failure',
-            message: response.message || 'Download failed',
-            relativePath: response.relative_path,
-          })
-          toast.error(response.message || `Download failed: ${metadata.name}`)
-        }
-      })
-      .catch((error) => {
-        const message = extractApiError(error, 'Download failed')
-        updatePendingDownload(downloadId, {
-          status: 'failure',
-          message,
-        })
-        toast.error(`Download failed: ${message}`)
-      })
   }
 
   return (
     <>
       <DialogHeader>
         <DialogTitle className="text-lg">
-          {category === 'podcast' ? 'Download Podcast Episode' : 'Download Audio'}
+          {isPodcast ? 'Download Podcast Episode' : 'Download Audio'}
         </DialogTitle>
       </DialogHeader>
 
@@ -204,41 +137,41 @@ function DownloadModalForm({
         <div className="space-y-3">
           <div className="grid gap-1.5">
             <Label htmlFor="dl-title" className="text-xs font-medium">
-              {category === 'podcast' ? 'Episode Title' : 'Title'}
+              {isPodcast ? 'Episode Title' : 'Title'}
             </Label>
             <Input
               id="dl-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               required
-              className="h-10 text-base sm:text-sm"
+              className="h-10"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="dl-artist" className="text-xs font-medium">
-                {category === 'podcast' ? 'Host / Channel' : 'Artist(s)'}
+                {isPodcast ? 'Host / Channel' : 'Artist(s)'}
               </Label>
               <Input
                 id="dl-artist"
                 value={artist}
                 onChange={(e) => setArtist(e.target.value)}
                 required
-                className="h-10 text-base sm:text-sm"
+                className="h-10"
               />
             </div>
 
             <div className="grid gap-1.5">
               <Label htmlFor="dl-album" className="text-xs font-medium">
-                {category === 'podcast' ? 'Podcast Show Name' : 'Album'}
+                {isPodcast ? 'Podcast Show Name' : 'Album'}
               </Label>
               <Input
                 id="dl-album"
                 value={album}
                 onChange={(e) => setAlbum(e.target.value)}
                 placeholder="Leave blank if single/unknown"
-                className="h-10 text-base sm:text-sm"
+                className="h-10"
               />
             </div>
           </div>
@@ -251,95 +184,57 @@ function DownloadModalForm({
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <Label htmlFor="dl-album-artist" className="text-xs">
-                Album Artist
-              </Label>
-              <Input
-                id="dl-album-artist"
-                value={albumArtist}
-                onChange={(e) => setAlbumArtist(e.target.value)}
-                placeholder="Groups multi-artist albums"
-                className="h-9 text-base sm:text-sm"
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="dl-genre" className="text-xs">
-                Genre
-              </Label>
-              <Input
-                id="dl-genre"
-                value={genre}
-                onChange={(e) => setGenre(e.target.value)}
-                placeholder={category === 'podcast' ? 'Podcast' : 'e.g. Pop, Rock'}
-                className="h-9 text-base sm:text-sm"
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="dl-date" className="text-xs">
-                Release Date / Year
-              </Label>
-              <Input
-                id="dl-date"
-                value={releaseDate}
-                onChange={(e) => setReleaseDate(e.target.value)}
-                placeholder="YYYY-MM-DD or YYYY"
-                className="h-9 text-base sm:text-sm"
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="dl-track-num" className="text-xs">
-                Track Number
-              </Label>
-              <Input
-                id="dl-track-num"
-                type="number"
-                min="1"
-                max="9999"
-                value={trackNumber}
-                onChange={(e) => setTrackNumber(e.target.value)}
-                placeholder="Optional"
-                className="h-9 text-base sm:text-sm"
-              />
-            </div>
+            <TagField
+              id="dl-album-artist"
+              label="Album Artist"
+              value={albumArtist}
+              onChange={setAlbumArtist}
+              placeholder="Groups multi-artist albums"
+            />
+            <TagField
+              id="dl-genre"
+              label="Genre"
+              value={genre}
+              onChange={setGenre}
+              placeholder={isPodcast ? 'Podcast' : 'e.g. Pop, Rock'}
+            />
+            <TagField
+              id="dl-date"
+              label="Release Date / Year"
+              value={releaseDate}
+              onChange={setReleaseDate}
+              placeholder="YYYY-MM-DD or YYYY"
+            />
+            <TagField
+              id="dl-track-num"
+              label="Track Number"
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="9999"
+              value={trackNumber}
+              onChange={setTrackNumber}
+              placeholder="Optional"
+            />
           </div>
 
-          <div className="grid gap-1.5">
-            <Label htmlFor="dl-artwork" className="text-xs">
-              Cover Artwork URL
-            </Label>
-            <div className="flex items-center gap-2">
-              {artworkUrl.trim() ? (
-                <img
-                  src={artworkUrl.trim()}
-                  alt="Cover preview"
-                  className="h-9 w-9 shrink-0 rounded border object-cover"
-                />
-              ) : (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded border bg-secondary">
-                  <ImageIcon className="h-4 w-4 text-muted-foreground" />
-                </div>
-              )}
-              <Input
-                id="dl-artwork"
-                value={artworkUrl}
-                onChange={(e) => setArtworkUrl(e.target.value)}
-                placeholder="https://... (auto-filled when available)"
-                className="h-9 flex-1 text-base sm:text-sm"
-              />
-            </div>
-          </div>
+          <ArtworkUrlField
+            id="dl-artwork"
+            value={artworkUrl}
+            onChange={setArtworkUrl}
+            placeholder="https://... (auto-filled when available)"
+          />
         </div>
 
         {/* Download & Navidrome library options */}
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-1.5">
             <Label className="text-xs font-medium">Media Type</Label>
-            <Select value={category} onValueChange={(v) => handleCategoryChange(v as MediaCategory)}>
-              <SelectTrigger className="h-10">
+            <Select
+              value={category}
+              onValueChange={(v) => handleCategoryChange(v as MediaCategory)}
+            >
+              <SelectTrigger className="h-10 w-full" aria-label="Media type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -348,57 +243,22 @@ function DownloadModalForm({
               </SelectContent>
             </Select>
           </div>
-
-          <div className="grid gap-1.5">
-            <Label className="text-xs font-medium">Quality (kbps)</Label>
-            <Select value={quality} onValueChange={(v) => setQuality(v as DownloadQuality)}>
-              <SelectTrigger className="h-10">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="128">128 kbps</SelectItem>
-                <SelectItem value="160">160 kbps</SelectItem>
-                <SelectItem value="192">192 kbps</SelectItem>
-                <SelectItem value="256">256 kbps</SelectItem>
-                <SelectItem value="320">320 kbps</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <QualitySelect value={quality} onChange={setQuality} />
         </div>
 
-        <div className="grid gap-1.5">
-          <Label className="text-xs font-medium">Destination Navidrome Library</Label>
-          <Select value={libraryScope} onValueChange={(v) => setLibraryScope(v as LibraryScope)}>
-            <SelectTrigger className="h-10">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="personal">Personal library (/{user.folder_name})</SelectItem>
-              <SelectItem value="shared">Shared family library (/shared)</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        <LibraryScopeSelect
+          value={libraryScope}
+          onChange={setLibraryScope}
+          personalFolder={user.folder_name}
+        />
 
-        <div className="flex flex-wrap gap-4 pt-1">
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-              checked={autoScan}
-              onChange={(e) => setAutoScan(e.target.checked)}
-            />
+        <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
+          <CheckboxOption checked={autoScan} onChange={setAutoScan}>
             Auto-scan Navidrome
-          </label>
-
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-              checked={force}
-              onChange={(e) => setForce(e.target.checked)}
-            />
+          </CheckboxOption>
+          <CheckboxOption checked={force} onChange={setForce}>
             Overwrite if exists
-          </label>
+          </CheckboxOption>
         </div>
 
         <DialogFooter className="flex-col gap-2 sm:flex-row sm:gap-0">

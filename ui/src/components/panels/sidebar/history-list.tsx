@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Trash2 } from 'lucide-react'
-import { formatDistanceToNow } from 'date-fns'
+import { onActivateKey, formatRelativeTime } from '@/lib/utils'
 import type { SearchHistoryItem, SearchSource } from '@/types'
 
 interface HistoryListProps {
@@ -38,12 +38,7 @@ export function HistoryList({ history, onHistoryClick, onClearHistory }: History
               onClick={() => onHistoryClick(item.query, item.source, item.limit)}
               role="button"
               tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  onHistoryClick(item.query, item.source, item.limit)
-                }
-              }}
+              onKeyDown={onActivateKey(() => onHistoryClick(item.query, item.source, item.limit))}
               aria-label={`Search ${item.source} for ${item.query}`}
             >
               <div className="flex min-w-0 flex-col gap-1">
@@ -63,7 +58,7 @@ export function HistoryList({ history, onHistoryClick, onClearHistory }: History
                 </div>
               </div>
               <span className="shrink-0 text-[10px] text-muted-foreground opacity-70 transition-opacity group-hover:opacity-100">
-                {formatDistanceToNow(item.timestamp, { addSuffix: true })}
+                {formatRelativeTime(item.timestamp)}
               </span>
             </div>
           ))}

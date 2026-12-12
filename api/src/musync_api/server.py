@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
     fastapi_app.add_middleware(
         SecurityHeadersMiddleware,
         allowed_origins=config.api.cors_origins,
+        trust_forwarded_host=config.api.trust_proxy_headers,
     )
 
     # Explicit CORS allowlist (never '*' when allow_credentials=True)

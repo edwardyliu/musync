@@ -1,8 +1,8 @@
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Check, Loader2, Trash2, X } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { formatDistanceToNow } from 'date-fns'
+import { isServerHistoryItem } from '@/lib/download-history'
+import { cn, onActivateKey, formatRelativeTime } from '@/lib/utils'
 import type { DownloadHistoryItem } from '@/types'
 
 interface DownloadListProps {
@@ -12,7 +12,7 @@ interface DownloadListProps {
 }
 
 export function DownloadList({ downloads, onDownloadClick, onClearPending }: DownloadListProps) {
-  const hasLocalItems = downloads.some((item) => !item.id.startsWith('srv-'))
+  const hasLocalItems = downloads.some((item) => !isServerHistoryItem(item))
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden p-0">
@@ -41,16 +41,11 @@ export function DownloadList({ downloads, onDownloadClick, onClearPending }: Dow
               onClick={() => onDownloadClick(item)}
               role="button"
               tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  onDownloadClick(item)
-                }
-              }}
+              onKeyDown={onActivateKey(() => onDownloadClick(item))}
               aria-label={`View download ${item.trackName}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="max-w-[190px] truncate text-sm font-medium">{item.trackName}</span>
+                <span className="min-w-0 truncate text-sm font-medium">{item.trackName}</span>
                 {item.status === 'pending' && (
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-500" />
                 )}
@@ -61,7 +56,7 @@ export function DownloadList({ downloads, onDownloadClick, onClearPending }: Dow
               </div>
               <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                 <span className="opacity-70 transition-opacity group-hover:opacity-100">
-                  {formatDistanceToNow(item.timestamp, { addSuffix: true })}
+                  {formatRelativeTime(item.timestamp)}
                 </span>
                 <span
                   className={cn(

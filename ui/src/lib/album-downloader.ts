@@ -1,22 +1,10 @@
-import {
-  getCatalogTrackYoutubeCandidates,
-  initiateDownload,
-  scanLibrary,
-} from '@/lib/api'
+import { getCatalogTrackYoutubeCandidates, initiateDownload, scanLibrary } from '@/lib/api'
+import { buildAlbumTrackMetadata, type AlbumTagOverrides } from '@/lib/metadata'
 import { extractApiError } from '@/lib/utils'
-import type {
-  DownloadQuality,
-  LibraryScope,
-  MediaTrack,
-} from '@/types'
+import type { DownloadQuality, LibraryScope, MediaTrack } from '@/types'
 
-export interface AlbumDownloadOptions {
+export interface AlbumDownloadOptions extends AlbumTagOverrides {
   tracks: MediaTrack[]
-  albumName: string
-  albumArtist: string
-  genre?: string | null
-  releaseDate?: string | null
-  artworkUrl?: string | null
   quality: DownloadQuality
   libraryScope: LibraryScope
   force: boolean
@@ -33,95 +21,66 @@ export interface AlbumDownloadSummary {
   scanTriggered: boolean
 }
 
+/** How many YouTube matches to rank per track; only the top hit is downloaded. */
+const CANDIDATES_PER_TRACK = 5
+
 /**
- * Download an entire album sequentially: resolves top YouTube audio match per track,
- * applies consistent album ID3 tags & track numbers, and triggers a single Navidrome
- * library scan once the batch finishes.
+ * Download an entire album: resolve the top-ranked YouTube audio match per track,
+ * apply consistent album ID3 tags & track numbers, and trigger a single Navidrome
+ * scan once the batch finishes.
+ *
+ * Tracks run strictly sequentially on purpose — the API caps concurrent yt-dlp/ffmpeg
+ * jobs per host and rate-limits downloads per IP, so parallel requests would only
+ * queue server-side or trip the limiter.
  */
 export async function downloadAlbumTracks(
   options: AlbumDownloadOptions,
 ): Promise<AlbumDownloadSummary> {
-  const {
-    tracks,
-    albumName,
-    albumArtist,
-    genre,
-    releaseDate,
-    artworkUrl,
-    quality,
-    libraryScope,
-    force,
-    autoScan,
-    onTrackStart,
-    onTrackSuccess,
-    onTrackFailure,
-  } = options
-
+  const { tracks, quality, libraryScope, force, autoScan } = options
   let succeeded = 0
   let failed = 0
 
-  for (let i = 0; i < tracks.length; i++) {
-    const track = tracks[i]
-    onTrackStart?.(track, i)
-
+  for (const [index, track] of tracks.entries()) {
+    options.onTrackStart?.(track, index)
     try {
-      const candidates = await getCatalogTrackYoutubeCandidates(track.id, 5)
-      const best = candidates[0]
+      const [best] = await getCatalogTrackYoutubeCandidates(track.id, CANDIDATES_PER_TRACK)
       if (!best) {
         failed += 1
-        onTrackFailure?.(track, 'No YouTube audio match found')
+        options.onTrackFailure?.(track, 'No YouTube audio match found')
         continue
       }
 
-      const trackArtists = track.artists?.map((a) => a.name).filter(Boolean) ?? []
       const response = await initiateDownload({
         source_url: best.url,
-        metadata: {
-          name: track.name,
-          artists: trackArtists.length > 0 ? trackArtists : [albumArtist || 'Unknown Artist'],
-          album_artist: albumArtist.trim() || trackArtists[0] || null,
-          album: albumName.trim() || track.album?.name || null,
-          track_number: track.track_number ?? i + 1,
-          release_date: releaseDate?.trim() || track.release_date || track.album?.release_date || null,
-          genre: genre?.trim() || track.genre || track.album?.genre || null,
-          artwork_url:
-            artworkUrl?.trim() || track.images?.[0]?.url || track.album?.images?.[0]?.url || null,
-          category: 'music',
-        },
+        metadata: buildAlbumTrackMetadata(track, index, options),
         quality,
         force,
         library_scope: libraryScope,
-        // Trigger a single Navidrome scan once the whole album completes
+        // Scan once after the whole album instead of once per track.
         auto_scan: false,
       })
 
       if (response.success) {
         succeeded += 1
-        onTrackSuccess?.(track, response.relative_path)
+        options.onTrackSuccess?.(track, response.relative_path)
       } else {
         failed += 1
-        onTrackFailure?.(track, response.message || 'Download failed')
+        options.onTrackFailure?.(track, response.message || 'Download failed')
       }
     } catch (err) {
       failed += 1
-      onTrackFailure?.(track, extractApiError(err, 'Download failed'))
+      options.onTrackFailure?.(track, extractApiError(err, 'Download failed'))
     }
   }
 
   let scanTriggered = false
   if (autoScan && succeeded > 0) {
     try {
-      const scanRes = await scanLibrary()
-      scanTriggered = Boolean(scanRes.success)
+      scanTriggered = Boolean((await scanLibrary()).success)
     } catch {
       scanTriggered = false
     }
   }
 
-  return {
-    total: tracks.length,
-    succeeded,
-    failed,
-    scanTriggered,
-  }
+  return { total: tracks.length, succeeded, failed, scanTriggered }
 }

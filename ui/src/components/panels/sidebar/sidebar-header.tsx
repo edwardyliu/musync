@@ -1,24 +1,18 @@
+import { ChevronLeft, Music2, X } from 'lucide-react'
+
+import { ThemeToggle } from '@/components/app/theme-toggle'
 import { Button } from '@/components/ui/button'
-import { ChevronLeft, Moon, Music2, Sun, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface SidebarHeaderProps {
   isCollapsed: boolean
+  /** Present on tablet/desktop (collapsible sidebar). */
   onToggleCollapse?: () => void
+  /** Present on phones (slide-over sheet). */
   onClose?: () => void
-  mounted: boolean
-  theme?: string
-  onToggleTheme: () => void
 }
 
-export function SidebarHeader({
-  isCollapsed,
-  onToggleCollapse,
-  onClose,
-  mounted,
-  theme,
-  onToggleTheme,
-}: SidebarHeaderProps) {
+export function SidebarHeader({ isCollapsed, onToggleCollapse, onClose }: SidebarHeaderProps) {
   return (
     <div
       className={cn(
@@ -34,18 +28,7 @@ export function SidebarHeader({
       </div>
       {!isCollapsed && (
         <div className="flex items-center gap-2">
-          {mounted && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onToggleTheme}
-              className="h-9 w-9"
-              title="Toggle theme"
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </Button>
-          )}
+          <ThemeToggle />
           {onToggleCollapse && (
             <Button
               variant="ghost"

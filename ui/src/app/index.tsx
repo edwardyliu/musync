@@ -1,19 +1,18 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { z } from 'zod'
-import { AuthGuard } from '@/components/auth-guard'
-import { AudioPreviewProvider } from '@/components/audio-preview-bar'
-import { Sidebar } from '@/components/panels/sidebar'
+
+import { AuthGuard } from '@/components/auth/auth-guard'
 import { SearchInterface } from '@/components/panels/search'
-import type { SearchSource } from '@/types'
+import { Sidebar } from '@/components/panels/sidebar'
+import { AudioPreviewProvider } from '@/components/player/audio-preview'
+import { parseHomeSearch } from '@/lib/search-params'
 
-const searchSchema = z.object({
-  q: z.string().catch(''),
-  source: z.enum(['catalog', 'youtube', 'url']).catch('catalog') as z.ZodType<SearchSource>,
-  limit: z.coerce.number().int().min(1).max(50).catch(10),
-})
-
+/**
+ * Main app shell: sidebar (downloads/history) + search panel.
+ * The active search lives in the URL (`?q=&source=&limit=`) so results survive reloads,
+ * back/forward navigation, and iOS app suspension.
+ */
 export const Route = createFileRoute('/')({
-  validateSearch: (search) => searchSchema.parse(search),
+  validateSearch: parseHomeSearch,
   component: Home,
 })
 
@@ -24,20 +23,15 @@ function Home() {
   return (
     <AuthGuard>
       <AudioPreviewProvider>
+        {/* h-dvh tracks the *dynamic* viewport so the layout never hides behind Safari's
+            toolbars; overflow-hidden keeps scrolling inside the panels (no body bounce). */}
         <div className="flex h-dvh flex-col overflow-hidden bg-background md:flex-row">
           <Sidebar />
           <main className="safe-bottom safe-x flex min-h-0 flex-1 flex-col overflow-hidden md:pt-[env(safe-area-inset-top,0px)]">
             <SearchInterface
-              search={{
-                query: search.q,
-                source: search.source,
-                limit: search.limit,
-              }}
+              search={{ query: search.q, source: search.source, limit: search.limit }}
               onSearch={({ query, source, limit }) =>
-                navigate({
-                  to: '/',
-                  search: { q: query, source, limit },
-                })
+                navigate({ to: '/', search: { q: query, source, limit } })
               }
             />
           </main>

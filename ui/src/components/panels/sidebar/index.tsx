@@ -1,126 +1,102 @@
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useTheme } from 'next-themes'
 import { useNavigate } from '@tanstack/react-router'
-import { Menu, ChevronRight, Sun, Moon, Music2, RefreshCw } from 'lucide-react'
-import { toast } from 'sonner'
+import { ChevronRight, Menu, Music2, RefreshCw } from 'lucide-react'
 
-import { useStore } from '@/store/useStore'
-import { getDownloadHistory, scanLibrary } from '@/lib/api'
-import { extractApiError, cn } from '@/lib/utils'
-import { useAuth } from '@/components/auth-guard'
-import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Sheet, SheetContent, SheetTrigger, SheetTitle } from '@/components/ui/sheet'
+import { ThemeToggle } from '@/components/app/theme-toggle'
+import { useAuth } from '@/components/auth/auth-guard'
 import { DownloadDetailsModal } from '@/components/modals/download-details-modal'
 import { FamilyAdminModal } from '@/components/modals/family-admin-modal'
+import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useIsMounted } from '@/hooks/use-is-mounted'
+import { useLibraryScan } from '@/hooks/use-library-scan'
+import { getDownloadHistory } from '@/lib/api'
+import { mergeDownloadHistory, SIDEBAR_HISTORY_LIMIT } from '@/lib/download-history'
+import { queryKeys } from '@/lib/query-keys'
+import { cn } from '@/lib/utils'
+import { useStore } from '@/store/useStore'
 import type { DownloadHistoryItem, SearchHistoryItem, SearchSource } from '@/types'
-import { HistoryList } from './history-list'
+
 import { DownloadList } from './download-list'
-import { SidebarHeader } from './sidebar-header'
+import { HistoryList } from './history-list'
 import { SidebarFooter } from './sidebar-footer'
+import { SidebarHeader } from './sidebar-header'
 
-const emptySubscribe = () => () => {}
-const useIsMounted = () =>
-  useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  )
-
+/**
+ * Navigation chrome. Phones (<768px) get a top app bar + slide-over sheet; tablets and
+ * desktops get a persistent, collapsible left sidebar. Both render `SidebarContent`.
+ */
 export function Sidebar() {
   const { user } = useAuth()
-  const { theme, setTheme } = useTheme()
-  const { searchHistory, pendingDownloads, clearSearchHistory, clearPendingDownloads } = useStore()
+  const searchHistory = useStore((s) => s.searchHistory)
+  const pendingDownloads = useStore((s) => s.pendingDownloads)
+  const clearSearchHistory = useStore((s) => s.clearSearchHistory)
+  const clearPendingDownloads = useStore((s) => s.clearPendingDownloads)
   const [isOpen, setIsOpen] = useState(false)
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [adminOpen, setAdminOpen] = useState(false)
-  const [scanning, setScanning] = useState(false)
   const [selectedDownload, setSelectedDownload] = useState<DownloadHistoryItem | null>(null)
+  const { scanning, scan } = useLibraryScan()
+  // Persisted store data only exists client-side; render empty lists during SSR/hydration.
   const isMounted = useIsMounted()
   const navigate = useNavigate()
 
   const { data: serverDownloads = [] } = useQuery({
-    queryKey: ['downloads', 'history'],
-    queryFn: () => getDownloadHistory(50),
+    queryKey: queryKeys.downloadHistory,
+    queryFn: () => getDownloadHistory(SIDEBAR_HISTORY_LIMIT),
     staleTime: 15_000,
+    refetchOnWindowFocus: true,
   })
 
-  const downloads: DownloadHistoryItem[] = useMemo(() => {
-    const mappedServer: DownloadHistoryItem[] = serverDownloads.map((entry) => ({
-      id: `srv-${entry.id}`,
-      timestamp: Date.parse(entry.created_at) || 0,
-      status: entry.status,
-      trackName: entry.title,
-      artist: entry.artist,
-      category: entry.category,
-      libraryScope: entry.library_scope,
-      relativePath: entry.relative_path,
-      message: entry.message,
-    }))
-    const local = isMounted ? pendingDownloads : []
-    return [...local, ...mappedServer].slice(0, 50)
-  }, [isMounted, pendingDownloads, serverDownloads])
-
+  const downloads = useMemo(
+    () => mergeDownloadHistory(isMounted ? pendingDownloads : [], serverDownloads),
+    [isMounted, pendingDownloads, serverDownloads],
+  )
   const history = isMounted ? searchHistory : []
 
   const handleHistoryClick = (query: string, source: SearchSource, limit: number) => {
-    navigate({
-      to: '/',
-      search: {
-        q: query,
-        source,
-        limit,
-      },
-    })
+    navigate({ to: '/', search: { q: query, source, limit } })
     setIsOpen(false)
   }
 
-  const handleMobileScan = async () => {
-    setScanning(true)
-    try {
-      const res = await scanLibrary()
-      if (res.success) {
-        toast.success(res.message || 'Navidrome scan initiated')
-      } else {
-        toast.warning(res.message || 'Navidrome scan not configured')
-      }
-    } catch (err) {
-      toast.error(extractApiError(err, 'Failed to initiate scan'))
-    } finally {
-      setScanning(false)
-    }
+  const contentProps = {
+    searchHistory: history,
+    downloadHistory: downloads,
+    onHistoryClick: handleHistoryClick,
+    onDownloadClick: setSelectedDownload,
+    onClearHistory: clearSearchHistory,
+    onClearPending: clearPendingDownloads,
   }
 
   return (
     <>
-      {/* Dedicated mobile top bar for iPhone mini -> iPhone Pro Max (<768px) */}
-      {/* Keep safe-top on the outer header so env(safe-area-inset-top) extends the header
-          background behind the iOS status bar / Dynamic Island without squishing h-14 */}
+      {/* Phone top bar (<768px). safe-top sits on the outer header so the background
+          extends behind the iOS status bar / Dynamic Island without squashing h-14. */}
       <header className="safe-top safe-x shrink-0 border-b bg-card/85 backdrop-blur-md md:hidden">
         <div className="flex h-14 items-center justify-between px-3">
           <div className="flex min-w-0 items-center gap-2">
             <Sheet open={isOpen} onOpenChange={setIsOpen}>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" aria-label="Open menu">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-10 w-10 shrink-0"
+                  aria-label="Open menu"
+                >
                   <Menu className="h-5 w-5" />
                 </Button>
               </SheetTrigger>
-              <SheetContent side="left" hideCloseButton className="w-[85vw] max-w-80 p-0">
+              <SheetContent side="left" hideCloseButton className="safe-left w-[85vw] max-w-80 p-0">
                 <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
                 <SidebarContent
-                  searchHistory={history}
-                  downloadHistory={downloads}
-                  onHistoryClick={handleHistoryClick}
-                  onDownloadClick={setSelectedDownload}
-                  onClearHistory={clearSearchHistory}
-                  onClearPending={clearPendingDownloads}
+                  {...contentProps}
                   onOpenAdmin={() => {
                     setIsOpen(false)
                     setAdminOpen(true)
                   }}
                   onClose={() => setIsOpen(false)}
-                  isCollapsed={false}
                 />
               </SheetContent>
             </Sheet>
@@ -137,22 +113,12 @@ export function Sidebar() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
-            {isMounted && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-10 w-10"
-                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                aria-label="Toggle theme"
-              >
-                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              </Button>
-            )}
+            <ThemeToggle className="h-10 w-10" />
             <Button
               variant="ghost"
               size="icon"
               className="h-10 w-10"
-              onClick={handleMobileScan}
+              onClick={() => void scan()}
               disabled={scanning}
               aria-label="Trigger Navidrome library scan"
             >
@@ -162,20 +128,15 @@ export function Sidebar() {
         </div>
       </header>
 
-      {/* Tablet (iPad mini / iPad) & Desktop sidebar (>=768px) */}
+      {/* Tablet (iPad mini / iPad) & desktop sidebar (>=768px) */}
       <aside
         className={cn(
-          'hidden h-dvh shrink-0 flex-col border-r bg-card transition-all duration-300 md:flex',
+          'safe-left hidden h-dvh shrink-0 flex-col border-r bg-card transition-all duration-300 md:flex',
           isCollapsed ? 'w-16' : 'md:w-64 lg:w-72 xl:w-80',
         )}
       >
         <SidebarContent
-          searchHistory={history}
-          downloadHistory={downloads}
-          onHistoryClick={handleHistoryClick}
-          onDownloadClick={setSelectedDownload}
-          onClearHistory={clearSearchHistory}
-          onClearPending={clearPendingDownloads}
+          {...contentProps}
           onOpenAdmin={() => setAdminOpen(true)}
           isCollapsed={isCollapsed}
           onToggleCollapse={() => setIsCollapsed((prev) => !prev)}
@@ -186,6 +147,19 @@ export function Sidebar() {
       <FamilyAdminModal open={adminOpen} onOpenChange={setAdminOpen} />
     </>
   )
+}
+
+interface SidebarContentProps {
+  searchHistory: SearchHistoryItem[]
+  downloadHistory: DownloadHistoryItem[]
+  onHistoryClick: (q: string, s: SearchSource, limit: number) => void
+  onDownloadClick: (item: DownloadHistoryItem) => void
+  onClearHistory: () => void
+  onClearPending: () => void
+  onOpenAdmin: () => void
+  onClose?: () => void
+  isCollapsed?: boolean
+  onToggleCollapse?: () => void
 }
 
 function SidebarContent({
@@ -199,55 +173,30 @@ function SidebarContent({
   onClose,
   isCollapsed = false,
   onToggleCollapse,
-}: {
-  searchHistory: SearchHistoryItem[]
-  downloadHistory: DownloadHistoryItem[]
-  onHistoryClick: (q: string, s: SearchSource, limit: number) => void
-  onDownloadClick: (item: DownloadHistoryItem) => void
-  onClearHistory: () => void
-  onClearPending: () => void
-  onOpenAdmin: () => void
-  onClose?: () => void
-  isCollapsed?: boolean
-  onToggleCollapse?: () => void
-}) {
-  const { theme, setTheme } = useTheme()
-  const mounted = useIsMounted()
-
-  const toggleTheme = () => {
-    setTheme(theme === 'dark' ? 'light' : 'dark')
-  }
-
+}: SidebarContentProps) {
   return (
     <div className="safe-top safe-bottom flex h-full flex-col bg-card text-card-foreground">
       <SidebarHeader
         isCollapsed={isCollapsed}
         onToggleCollapse={onToggleCollapse}
         onClose={onClose}
-        mounted={mounted}
-        theme={theme}
-        onToggleTheme={toggleTheme}
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {isCollapsed ? (
           <div className="flex flex-col items-center gap-2 p-2">
             {onToggleCollapse && (
-              <Button variant="ghost" size="icon" onClick={onToggleCollapse} className="h-9 w-9">
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            )}
-            {mounted && (
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={toggleTheme}
+                onClick={onToggleCollapse}
                 className="h-9 w-9"
-                title="Toggle theme"
+                aria-label="Expand sidebar"
               >
-                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                <ChevronRight className="h-4 w-4" />
               </Button>
             )}
+            <ThemeToggle />
           </div>
         ) : (
           <Tabs defaultValue="downloads" className="flex min-h-0 flex-1 flex-col">
@@ -271,7 +220,6 @@ function SidebarContent({
                 onClearPending={onClearPending}
               />
             </TabsContent>
-
             <TabsContent
               value="history"
               className="flex min-h-0 flex-1 flex-col overflow-hidden p-0"

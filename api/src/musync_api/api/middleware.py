@@ -13,12 +13,39 @@ _STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Attach defensive HTTP headers, enforce payload size cap, and verify Origin on mutations."""
+    """Attach defensive HTTP headers, enforce payload size cap, and verify Origin on mutations.
 
-    def __init__(self, app, allowed_origins: list[str] | None = None) -> None:
+    The Origin check accepts (a) any configured CORS origin and (b) the request's own host.
+    Behind the bundled UI proxy the ``Host`` header is the private ``musync-api:8000``
+    address, so when ``trust_forwarded_host`` is enabled the browser-facing host from
+    ``X-Forwarded-Host`` (always overwritten by ``ui/server/api-proxy.mjs``) also counts as
+    same-origin. A cross-site attacker cannot influence either header from a victim's
+    browser, so this keeps CSRF protection while removing the most common deployment
+    misconfiguration (``API_CORS_ORIGINS`` not matching the public URL).
+    """
+
+    def __init__(
+        self,
+        app,
+        allowed_origins: list[str] | None = None,
+        trust_forwarded_host: bool = False,
+    ) -> None:
         super().__init__(app)
         self._allowed_origins = {
             origin.rstrip("/").lower() for origin in (allowed_origins or []) if origin
+        }
+        self._trust_forwarded_host = trust_forwarded_host
+
+    def _same_host_origins(self, request: Request) -> set[str]:
+        hosts = [request.headers.get("host") or ""]
+        if self._trust_forwarded_host:
+            forwarded = request.headers.get("x-forwarded-host") or ""
+            hosts.append(forwarded.split(",")[0])
+        return {
+            f"{scheme}://{host.strip().lower()}"
+            for host in hosts
+            if host.strip()
+            for scheme in ("https", "http")
         }
 
     async def dispatch(self, request: Request, call_next) -> Response:  # type: ignore[override]
@@ -42,11 +69,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             origin = request.headers.get("origin")
             if origin:
                 normalized_origin = origin.rstrip("/").lower()
-                host = (request.headers.get("host") or "").lower()
-                same_host_origins = {f"https://{host}", f"http://{host}"} if host else set()
                 if (
                     normalized_origin not in self._allowed_origins
-                    and normalized_origin not in same_host_origins
+                    and normalized_origin not in self._same_host_origins(request)
                 ):
                     return JSONResponse(
                         status_code=403,
@@ -65,7 +90,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         )
         response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
 
-        # Prevent caching of authenticated / sensitive auth & admin responses.
+        # Every API response is per-user or time-sensitive: never let browsers, the
+        # service worker, or intermediary proxies cache it unless a route opts in.
+        response.headers.setdefault("Cache-Control", "no-store")
         path = request.url.path
         if path.startswith("/auth") or path.startswith("/admin"):
             response.headers["Cache-Control"] = "no-store"

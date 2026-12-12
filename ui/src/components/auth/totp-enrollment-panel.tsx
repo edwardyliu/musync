@@ -1,74 +1,15 @@
 import * as React from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useLocation } from '@tanstack/react-router'
-import { Loader2, Copy, Check, ShieldCheck } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Check, Copy, Loader2, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { beginTotpSetup, confirmTotpSetup, getAuthStatus, logout } from '@/lib/api'
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { beginTotpSetup, confirmTotpSetup } from '@/lib/api'
+import { queryKeys } from '@/lib/query-keys'
 import { extractApiError } from '@/lib/utils'
-import type { UserInfo } from '@/types'
-
-interface AuthContextValue {
-  user: UserInfo
-  signOut: () => Promise<void>
-}
-
-const AuthContext = React.createContext<AuthContextValue | null>(null)
-
-export function useAuth(): AuthContextValue {
-  const ctx = React.useContext(AuthContext)
-  if (!ctx) {
-    throw new Error('useAuth must be used inside AuthGuard')
-  }
-  return ctx
-}
-
-export function AuthGuard({ children }: { children: React.ReactNode }) {
-  const navigate = useNavigate()
-  const location = useLocation()
-  const queryClient = useQueryClient()
-
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['auth', 'me'],
-    queryFn: getAuthStatus,
-    retry: false,
-    staleTime: 30_000,
-  })
-
-  React.useEffect(() => {
-    if (!isLoading && (isError || !data?.authenticated || !data.user)) {
-      navigate({
-        to: '/login',
-        search: { redirect: location.href },
-        replace: true,
-      })
-    }
-  }, [isLoading, isError, data, navigate, location.href])
-
-  const signOut = React.useCallback(async () => {
-    try {
-      await logout()
-    } finally {
-      queryClient.clear()
-      navigate({ to: '/login', search: { redirect: '' }, replace: true })
-    }
-  }, [queryClient, navigate])
-
-  if (isLoading || !data?.authenticated || !data.user) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
-
-  return (
-    <AuthContext.Provider value={{ user: data.user, signOut }}>{children}</AuthContext.Provider>
-  )
-}
 
 interface TotpEnrollmentPanelProps {
   challengeToken: string
@@ -77,8 +18,8 @@ interface TotpEnrollmentPanelProps {
 }
 
 /**
- * Shared mandatory TOTP 2FA QR enrollment & backup recovery codes UI.
- * Used during first-time login and family invite onboarding.
+ * Mandatory TOTP 2FA enrollment: QR code + manual key → confirm first code →
+ * show one-time backup recovery codes. Shared by first sign-in and invite onboarding.
  */
 export function TotpEnrollmentPanel({
   challengeToken,
@@ -88,40 +29,32 @@ export function TotpEnrollmentPanel({
   const [code, setCode] = React.useState('')
   const [recoveryCodes, setRecoveryCodes] = React.useState<string[] | null>(null)
   const [submitting, setSubmitting] = React.useState(false)
-  const [copiedSecret, setCopiedSecret] = React.useState(false)
-  const [copiedCodes, setCopiedCodes] = React.useState(false)
   const [submitError, setSubmitError] = React.useState<string | null>(null)
+  const secretClipboard = useCopyToClipboard()
+  const codesClipboard = useCopyToClipboard('Recovery codes copied')
 
   const {
     data: setup,
-    isLoading: loading,
+    isLoading,
     error: loadError,
   } = useQuery({
-    queryKey: ['auth', '2fa-setup', challengeToken],
+    queryKey: queryKeys.totpSetup(challengeToken),
     queryFn: () => beginTotpSetup(challengeToken),
     retry: false,
+    // Each call rotates the pending secret server-side, so never refetch automatically.
     staleTime: Infinity,
+    refetchOnWindowFocus: false,
   })
 
-  const error = submitError ?? (loadError ? extractApiError(loadError, 'Failed to initialize 2FA setup') : null)
-
-  const copyText = async (value: string, onCopied: (flag: boolean) => void) => {
-    try {
-      await navigator.clipboard.writeText(value)
-      onCopied(true)
-      toast.success('Copied to clipboard')
-      setTimeout(() => onCopied(false), 2000)
-    } catch {
-      toast.error('Unable to copy automatically; please copy manually')
-    }
-  }
+  const error =
+    submitError ?? (loadError ? extractApiError(loadError, 'Failed to initialize 2FA setup') : null)
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault()
     setSubmitError(null)
     setSubmitting(true)
     try {
-      const result = await confirmTotpSetup(challengeToken, code)
+      const result = await confirmTotpSetup(challengeToken, code.trim())
       setRecoveryCodes(result.recovery_codes)
       toast.success('Two-factor authentication enabled!')
     } catch (err) {
@@ -131,7 +64,7 @@ export function TotpEnrollmentPanel({
     }
   }
 
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="flex flex-col items-center gap-3 py-8">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -151,7 +84,7 @@ export function TotpEnrollmentPanel({
           Each code works once if you ever lose access to your authenticator app. They will not be
           shown again.
         </p>
-        <div className="grid grid-cols-2 gap-2 rounded-md border bg-muted/50 p-3 font-mono text-sm">
+        <div className="grid grid-cols-2 gap-2 rounded-md border bg-muted/50 p-3 font-mono text-sm select-all">
           {recoveryCodes.map((rc) => (
             <div key={rc} className="text-center">
               {rc}
@@ -161,10 +94,10 @@ export function TotpEnrollmentPanel({
         <Button
           type="button"
           variant="outline"
-          onClick={() => copyText(recoveryCodes.join('\n'), setCopiedCodes)}
+          onClick={() => void codesClipboard.copy(recoveryCodes.join('\n'))}
         >
-          {copiedCodes ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
-          {copiedCodes ? 'Copied recovery codes' : 'Copy all recovery codes'}
+          {codesClipboard.copied ? <Check /> : <Copy />}
+          {codesClipboard.copied ? 'Copied recovery codes' : 'Copy all recovery codes'}
         </Button>
         <Button type="button" onClick={onCompleted}>
           I&apos;ve saved these codes — Continue
@@ -194,17 +127,13 @@ export function TotpEnrollmentPanel({
       </p>
 
       <div className="flex justify-center rounded-lg border bg-white p-3">
-        <img
-          src={setup.qr_svg_data_uri}
-          alt="TOTP 2FA QR Code"
-          className="h-48 w-48"
-        />
+        <img src={setup.qr_svg_data_uri} alt="TOTP 2FA QR Code" className="h-48 w-48" />
       </div>
 
       <div className="grid gap-1.5">
         <Label className="text-xs text-muted-foreground">Manual setup key</Label>
         <div className="flex items-center gap-2">
-          <code className="flex-1 truncate rounded bg-muted px-2.5 py-1.5 font-mono text-xs">
+          <code className="flex-1 truncate rounded bg-muted px-2.5 py-1.5 font-mono text-xs select-all">
             {setup.secret}
           </code>
           <Button
@@ -212,10 +141,15 @@ export function TotpEnrollmentPanel({
             size="icon"
             variant="outline"
             className="h-8 w-8 shrink-0"
-            onClick={() => copyText(setup.secret, setCopiedSecret)}
+            onClick={() => void secretClipboard.copy(setup.secret)}
+            aria-label="Copy secret key"
             title="Copy secret key"
           >
-            {copiedSecret ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {secretClipboard.copied ? (
+              <Check className="h-3.5 w-3.5" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
           </Button>
         </div>
       </div>
@@ -225,7 +159,12 @@ export function TotpEnrollmentPanel({
         <Input
           id="totp-setup-code"
           inputMode="numeric"
+          pattern="[0-9 ]*"
           autoComplete="one-time-code"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="done"
           placeholder="123456"
           value={code}
           onChange={(e) => setCode(e.target.value)}
@@ -234,7 +173,11 @@ export function TotpEnrollmentPanel({
         />
       </div>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       <div className="flex gap-2">
         {onCancel && (

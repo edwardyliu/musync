@@ -38,7 +38,8 @@ A self-hosted, family-only music and podcast downloader for homelabs (`https://m
 - **Per-User & Shared Navidrome Libraries**: Downloads organize automatically into `/music/<username>/<Artist>/<Album>/<NN> - <Track>.mp3` (or `/music/shared/...`) and `/music/<username>/Podcasts/<Show>/<Episode>.mp3`, then auto-appear in Navidrome & OpenSubsonic streaming apps within seconds.
 - **Family-Only Auth & Mandatory TOTP 2FA**: Public registration is disabled. Accounts live in SQLite (`/data/musync.db`) with Argon2id passwords, Fernet-encrypted TOTP secrets, scannable CLI/web QR codes, 8 backup recovery codes, replay protection, and revocable `HttpOnly` sessions.
 - **Single-Host Nginx Proxy Manager Ready**: `musync-ui` proxies `/api/*` internally to the private `musync-api` container over the Docker network—NPM only needs **one plain HTTP Proxy Host** pointing at port `3000` (port `8000` is never exposed on the host).
-- **Responsive Across All Screens**: Designed for desktop, laptop, iPad, iPad mini, iPhone mini (`375px`), iPhone, and iPhone Pro Max with `100dvh`, safe-area insets, and PWA manifest support.
+- **Responsive Across All Screens**: Designed for desktop, laptop, iPad, iPad mini, iPhone mini (`375px`), iPhone, and iPhone Pro Max with `100dvh`, safe-area insets, and no input focus-zoom.
+- **Installable PWA (incl. iOS "Add to Home Screen")**: Web manifest with maskable icons, Apple touch icons and launch screens for every current iPhone/iPad, standalone status-bar handling, lock-screen media controls, and a service worker that caches the app shell for instant launches and a clear offline screen. Authenticated API data is never cached.
 
 ---
 
@@ -57,9 +58,16 @@ musync/
 │   └── tests/                # Pytest suite (95% coverage, >= 90% enforced)
 └── ui/                       # React 19 + TanStack Start + Vite 8 frontend
     ├── Dockerfile            # Multi-stage Node 22-alpine SSR container
-    ├── server.mjs            # Production SSR server + built-in /api/* reverse proxy
-    └── src/                  # Routes, responsive panels/modals, API client & Vitest suite (100% core coverage)
+    ├── server.mjs            # Production entry (wires server/*)
+    ├── server/               # SSR bridge, /api/* reverse proxy, static/precompressed assets, security headers
+    ├── sw/sw.js              # Service worker template (versioned by scripts/postbuild.mjs)
+    ├── scripts/              # postbuild (SW + .br/.gz) and PWA icon/splash generator
+    ├── public/               # manifest, icons, iOS splash screens, offline page
+    └── src/                  # Routes, feature components, hooks, tested lib/ logic, Zustand store
 ```
+
+See [AGENTS.md](AGENTS.md) for a detailed map, conventions, and invariants, and
+[docs/PRODUCTION.md](docs/PRODUCTION.md) for the production configuration & verification checklist.
 
 ---
 
@@ -293,17 +301,24 @@ npm install
 npm run dev          # Automatically proxies /api/* -> http://127.0.0.1:8000
 
 # Tests (90%+ core coverage enforced), typecheck, lint & build
-npm run test
-npm run typecheck
-npm run lint
-npm run build
+npm run check        # typecheck + lint + tests
+npm run build        # vite build + service worker + precompressed assets
+npm start            # serve the production build on :3000
+
+# After changing public/icon.svg or the device list in src/pwa/apple-splash-screens.json
+npm run generate:pwa-assets
 ```
+
+> The service worker only registers in production builds served over HTTPS (or `localhost`).
+> `npm run dev` actively unregisters it so cached assets never mask code changes.
 
 ---
 
 ## Troubleshooting
 
-- **Login bounces back to `/login`**: Verify `API_CORS_ORIGINS=https://musync.example.com` matches the exact browser origin and **Force SSL** is enabled in NPM when `MUSYNC_COOKIE_SECURE=true`.
+- **Login bounces back to `/login`**: Make sure you open MuSync over `https://` with **Force SSL** enabled in NPM when `MUSYNC_COOKIE_SECURE=true` (Secure cookies are dropped on plain HTTP). `API_CORS_ORIGINS` is only needed if a *different* origin calls the API.
+- **iPhone shows an old version after an update**: Open the app once while online; a *new version available* toast appears — tap **Reload**. Installed apps check for updates each time they return to the foreground (at most every 30 minutes).
+- **"Add to Home Screen" app opens without offline support**: Service workers require HTTPS; confirm the certificate is valid and that Cloudflare *Rocket Loader* is disabled.
 - **504 Gateway Timeout on large podcast downloads**: Add `proxy_read_timeout 300s; proxy_send_timeout 300s;` under the **Advanced** tab of your NPM Proxy Host.
 - **Lost authenticator phone & backup codes**: Run `docker compose exec musync-api musync-api users qr <username> --rotate`.
 - **Permission denied writing to `/music`**: Confirm `PUID`/`PGID` in `.env` match the owner of `./music` and `./data`.

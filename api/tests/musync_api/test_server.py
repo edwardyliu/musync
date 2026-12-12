@@ -275,6 +275,10 @@ class TestServerAndAuth:
         fake_request.headers = {"x-forwarded-for": "198.51.100.1, 10.0.0.2"}
         assert dependencies.get_client_ip(fake_request, configs.get_config()) == "198.51.100.1"
 
+        # Proxy-set X-Real-IP beats the client-forgeable first X-Forwarded-For hop
+        fake_request.headers = {"x-forwarded-for": "6.6.6.6", "x-real-ip": "198.51.100.7"}
+        assert dependencies.get_client_ip(fake_request, configs.get_config()) == "198.51.100.7"
+
         fake_request.headers = {"x-real-ip": "198.51.100.9"}
         assert dependencies.get_client_ip(fake_request, configs.get_config()) == "198.51.100.9"
 
@@ -446,6 +450,29 @@ class TestServerAndAuth:
                 headers={"Origin": "https://evil.attacker"},
             )
             assert csrf_resp.status_code == 403
+
+            # Same-origin POST via the UI proxy: Host is the private API address, but the
+            # browser-facing host arrives in X-Forwarded-Host and must be accepted.
+            proxied = client.post(
+                "/auth/login",
+                json={"username": "nobody", "password": "irrelevant-password"},
+                headers={
+                    "Origin": "https://music.family.example",
+                    "Host": "musync-api:8000",
+                    "X-Forwarded-Host": "music.family.example",
+                },
+            )
+            assert proxied.status_code == 401
+            # ...but a forwarded host never whitelists a *different* origin
+            spoofed = client.post(
+                "/auth/login",
+                json={"username": "nobody", "password": "irrelevant-password"},
+                headers={"Origin": "https://evil.attacker", "X-Forwarded-Host": "music.family.example"},
+            )
+            assert spoofed.status_code == 403
+
+            # API responses are never cacheable by browsers, service workers, or proxies
+            assert health.headers["Cache-Control"] == "no-store"
 
             # Oversized Content-Length rejected with 413; invalid Content-Length rejected with 400
             oversized = client.post(

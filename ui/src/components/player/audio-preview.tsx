@@ -1,19 +1,16 @@
 import * as React from 'react'
 import { Pause, Play, Volume2, X } from 'lucide-react'
+
 import { Button } from '@/components/ui/button'
+import type { PreviewTrack } from '@/lib/media'
 import { formatDuration } from '@/lib/utils'
 
-export interface PreviewTrack {
-  id: string
-  title: string
-  artist: string
-  audioUrl: string
-  artworkUrl?: string | null
-}
+export type { PreviewTrack }
 
 interface AudioPreviewContextValue {
   current: PreviewTrack | null
   isPlaying: boolean
+  /** Play `track`, or pause/resume it if it is already the current track. */
   togglePreview: (track: PreviewTrack) => void
   stopPreview: () => void
 }
@@ -28,6 +25,17 @@ export function useAudioPreview(): AudioPreviewContextValue {
   return ctx
 }
 
+/** Fallback scrubber length (iTunes previews are 30s) until metadata reports a duration. */
+const DEFAULT_PREVIEW_SECONDS = 30
+
+/**
+ * Owns the single shared `<audio>` element used for inline previews and renders the
+ * fixed bottom player bar while something is loaded.
+ *
+ * One element for the whole app matters on iOS: Safari only lets an <audio> start
+ * after a user gesture, and reusing an element that already played keeps subsequent
+ * `play()` calls allowed.
+ */
 export function AudioPreviewProvider({ children }: { children: React.ReactNode }) {
   const audioRef = React.useRef<HTMLAudioElement | null>(null)
   const [current, setCurrent] = React.useState<PreviewTrack | null>(null)
@@ -71,6 +79,8 @@ export function AudioPreviewProvider({ children }: { children: React.ReactNode }
     [current?.id],
   )
 
+  useMediaSession(current, audioRef, stopPreview)
+
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const nextTime = Number(e.target.value)
     if (audioRef.current && Number.isFinite(nextTime)) {
@@ -79,15 +89,22 @@ export function AudioPreviewProvider({ children }: { children: React.ReactNode }
     }
   }
 
+  const contextValue = React.useMemo(
+    () => ({ current, isPlaying, togglePreview, stopPreview }),
+    [current, isPlaying, togglePreview, stopPreview],
+  )
+
   return (
-    <AudioPreviewContext.Provider value={{ current, isPlaying, togglePreview, stopPreview }}>
+    <AudioPreviewContext.Provider value={contextValue}>
       {children}
 
       <audio
         ref={audioRef}
+        preload="none"
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onEnded={() => setIsPlaying(false)}
+        onError={() => setIsPlaying(false)}
         onTimeUpdate={(e) => setProgress(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
       >
@@ -95,12 +112,16 @@ export function AudioPreviewProvider({ children }: { children: React.ReactNode }
       </audio>
 
       {current && (
-        <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 backdrop-blur-md md:left-64 lg:left-72 xl:left-80">
+        <div
+          className="safe-bottom safe-x fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 backdrop-blur-md md:left-64 lg:left-72 xl:left-80"
+          role="region"
+          aria-label="Audio preview player"
+        >
           <div className="mx-auto flex max-w-5xl items-center gap-3 px-3 py-2.5 sm:px-4">
             {current.artworkUrl ? (
               <img
                 src={current.artworkUrl}
-                alt={current.title}
+                alt=""
                 className="h-10 w-10 shrink-0 rounded-md object-cover shadow-xs"
               />
             ) : (
@@ -112,7 +133,7 @@ export function AudioPreviewProvider({ children }: { children: React.ReactNode }
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium leading-tight">{current.title}</p>
+                  <p className="truncate text-sm leading-tight font-medium">{current.title}</p>
                   <p className="truncate text-xs text-muted-foreground">{current.artist}</p>
                 </div>
                 <span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground sm:inline">
@@ -122,7 +143,7 @@ export function AudioPreviewProvider({ children }: { children: React.ReactNode }
               <input
                 type="range"
                 min={0}
-                max={duration || 30}
+                max={duration || DEFAULT_PREVIEW_SECONDS}
                 step={0.25}
                 value={progress}
                 onChange={handleSeek}
@@ -158,4 +179,52 @@ export function AudioPreviewProvider({ children }: { children: React.ReactNode }
       )}
     </AudioPreviewContext.Provider>
   )
+}
+
+/**
+ * Publish now-playing metadata + transport controls to the OS (iOS lock screen,
+ * Control Center, macOS/Android media keys). No-op where the API is unavailable.
+ */
+function useMediaSession(
+  current: PreviewTrack | null,
+  audioRef: React.RefObject<HTMLAudioElement | null>,
+  stop: () => void,
+) {
+  React.useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return
+    const session = navigator.mediaSession
+
+    if (!current) {
+      session.metadata = null
+      return
+    }
+
+    session.metadata = new MediaMetadata({
+      title: current.title,
+      artist: current.artist,
+      artwork: current.artworkUrl ? [{ src: current.artworkUrl, sizes: '600x600' }] : [],
+    })
+
+    const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
+      ['play', () => void audioRef.current?.play().catch(() => undefined)],
+      ['pause', () => audioRef.current?.pause()],
+      ['stop', stop],
+    ]
+    for (const [action, handler] of handlers) {
+      try {
+        session.setActionHandler(action, handler)
+      } catch {
+        // Older Safari throws for unsupported actions such as "stop".
+      }
+    }
+    return () => {
+      for (const [action] of handlers) {
+        try {
+          session.setActionHandler(action, null)
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, [current, audioRef, stop])
 }

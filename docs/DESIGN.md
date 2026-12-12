@@ -48,16 +48,33 @@ musync/
 │   └── tests/                      # Mocked unit & integration tests (95% coverage)
 └── ui/                             # React 19 + TanStack Start + Vite 8 web app
     ├── Dockerfile                  # Multi-stage Node 22-alpine SSR container (non-root)
-    ├── server.mjs                  # Production Node SSR server + built-in /api/* reverse proxy
-    ├── vitest.config.ts            # Vitest + v8 coverage (>= 90% enforced)
-    ├── public/                     # Favicon, SVG icon, PWA manifest.webmanifest
+    ├── server.mjs                  # Production entry point (wires server/*)
+    ├── server/                     # Router, /api/* proxy, static + precompressed assets, CSP/cache headers (+ tests)
+    ├── sw/sw.js                    # Service worker template (app-shell cache, never caches /api)
+    ├── scripts/                    # postbuild.mjs (SW versioning, .br/.gz) + generate-pwa-assets.mjs
+    ├── vitest.config.ts            # Vitest + v8 coverage (>= 90% enforced on lib/store/pwa)
+    ├── public/                     # Manifest, any/maskable/Apple icons, iOS splash screens, offline.html
     └── src/
-        ├── app/                    # File-based routes (/, /login, /invite, __root)
-        ├── components/             # AuthGuard, AudioPreviewBar, Search/Sidebar panels, Modals, shadcn/ui
-        ├── lib/                    # Typed Axios API client, formatting & redirect-safety utils + tests
+        ├── app/                    # File-based routes (/, /login, /invite, __root with PWA/iOS head tags)
+        ├── components/             # app/ shell, auth/, player/, modals/, panels/{search,sidebar}, ui/ (shadcn)
+        ├── hooks/                  # Reusable hooks (online status, clipboard, library scan, tracked download)
+        ├── lib/                    # Axios API client + pure, tested logic (mappers, query keys, PWA helpers)
+        ├── pwa/                    # iOS launch-screen device list + head-link builder
         ├── store/                  # Zustand persisted search & pending download state + tests
-        └── types/                  # Shared TypeScript interfaces
+        └── types/                  # Shared TypeScript interfaces (mirror API models)
 ```
+
+### Progressive Web App
+
+- **Manifest** (`public/manifest.webmanifest`): standalone display, `any` + `maskable` icons,
+  shortcuts. **iOS** additionally gets `apple-touch-icon` (180/167/152), `apple-mobile-web-app-*`
+  meta, and per-device `apple-touch-startup-image` launch screens (generated from `icon.svg`).
+- **Service worker** (`sw/sw.js` → `/sw.js`): precaches hashed assets + shell files at install;
+  `/assets/*` cache-first, navigations network-first (5s timeout) with per-path HTML fallback and
+  `offline.html`. `/api/*` and cross-origin requests are never intercepted. Updates wait until the
+  user taps *Reload* (no mid-session asset swaps), then old caches are purged.
+- **Offline UX**: `AuthGuard` distinguishes network failures from sign-out, so an installed app
+  launched offline shows a reconnect screen instead of the login form.
 
 ---
 

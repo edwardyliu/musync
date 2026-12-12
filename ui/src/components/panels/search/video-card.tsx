@@ -1,6 +1,10 @@
+/**
+ * Result card for a yt-dlp candidate (YouTube video, podcast episode, or inspected URL).
+ * The whole card previews/plays; the Download button opens the tag editor.
+ */
 import { Button } from '@/components/ui/button'
 import { Download, Play, User } from 'lucide-react'
-import { formatDuration } from '@/lib/utils'
+import { formatDuration, onActivateKey } from '@/lib/utils'
 import type { DownloadCandidate } from '@/types'
 
 interface VideoCardProps {
@@ -10,11 +14,13 @@ interface VideoCardProps {
   showConfidence?: boolean
 }
 
+const compactNumber = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+})
+
 function formatViewCount(count: number) {
-  return new Intl.NumberFormat('en-US', {
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  }).format(count)
+  return compactNumber.format(count)
 }
 
 function formatUploadDate(date: string) {
@@ -31,21 +37,17 @@ export function VideoCard({ video, onPlay, onDownload, showConfidence = false }:
       onClick={onPlay}
       role="button"
       tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onPlay()
-        }
-      }}
+      onKeyDown={onActivateKey(onPlay)}
       aria-label={`Preview ${video.title}`}
     >
       <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-secondary sm:w-[210px] lg:w-[260px]">
         {video.thumbnail ? (
           <img
             src={video.thumbnail}
-            alt={video.title}
+            alt=""
             className="h-full w-full object-cover"
             loading="lazy"
+            decoding="async"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-muted">
@@ -76,6 +78,7 @@ export function VideoCard({ video, onPlay, onDownload, showConfidence = false }:
             size="sm"
             variant="secondary"
             className="h-9 shrink-0 rounded-lg px-3 transition-opacity lg:opacity-80 lg:group-hover:opacity-100"
+            aria-label={`Download ${video.title}`}
             onClick={(e) => {
               e.stopPropagation()
               onDownload()

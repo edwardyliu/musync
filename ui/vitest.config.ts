@@ -9,11 +9,11 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'server/**/*.test.mjs'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],
-      include: ['src/lib/**/*.ts', 'src/store/**/*.ts'],
+      include: ['src/lib/**/*.ts', 'src/store/**/*.ts', 'src/pwa/**/*.ts'],
       exclude: ['src/**/*.test.{ts,tsx}'],
       thresholds: {
         lines: 90,

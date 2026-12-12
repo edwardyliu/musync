@@ -1,6 +1,27 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AxiosError } from 'axios'
-import { cn, extractApiError, formatDuration, sanitizeRedirectPath } from '@/lib/utils'
+import {
+  cn,
+  createLocalId,
+  extractApiError,
+  formatDuration,
+  formatRelativeTime,
+  isNetworkError,
+  isUnauthorizedError,
+  OFFLINE_MESSAGE,
+  onActivateKey,
+  sanitizeRedirectPath,
+} from '@/lib/utils'
+
+function httpError(status: number, data: unknown = {}) {
+  return new AxiosError(`HTTP ${status}`, String(status), undefined, undefined, {
+    status,
+    statusText: '',
+    headers: {},
+    config: {} as never,
+    data,
+  })
+}
 
 describe('ui/src/lib/utils', () => {
   it('merges class names cleanly with cn', () => {
@@ -47,10 +68,53 @@ describe('ui/src/lib/utils', () => {
     })
     expect(extractApiError(arrayDetailErr)).toBe('Field required, extra')
 
-    const networkErr = new AxiosError('Network Error')
-    expect(extractApiError(networkErr)).toBe('Network Error')
+    // No HTTP response at all → connectivity problem, not a server message.
+    expect(extractApiError(new AxiosError('Network Error'))).toBe(OFFLINE_MESSAGE)
+    expect(extractApiError(new AxiosError('timeout', AxiosError.ECONNABORTED))).toMatch(
+      /too long to respond/,
+    )
+    // Response without a usable detail falls back to the Axios message.
+    expect(extractApiError(httpError(502, { detail: '  ' }))).toBe('HTTP 502')
 
     expect(extractApiError(new Error('Boom'))).toBe('Boom')
     expect(extractApiError('unknown', 'Fallback msg')).toBe('Fallback msg')
+  })
+
+  it('classifies network and auth failures', () => {
+    expect(isNetworkError(new AxiosError('Network Error'))).toBe(true)
+    expect(isNetworkError(httpError(500))).toBe(false)
+    expect(isNetworkError(new Error('x'))).toBe(false)
+    expect(isUnauthorizedError(httpError(401))).toBe(true)
+    expect(isUnauthorizedError(httpError(403))).toBe(false)
+    expect(isUnauthorizedError(new AxiosError('Network Error'))).toBe(false)
+  })
+
+  it('activates role=button elements on Enter/Space only', () => {
+    const activate = vi.fn()
+    const handler = onActivateKey(activate)
+    const preventDefault = vi.fn()
+    handler({ key: 'Enter', preventDefault })
+    handler({ key: ' ', preventDefault })
+    handler({ key: 'Tab', preventDefault })
+    expect(activate).toHaveBeenCalledTimes(2)
+    expect(preventDefault).toHaveBeenCalledTimes(2)
+  })
+
+  it('creates unique prefixed local ids without crypto.randomUUID', () => {
+    const a = createLocalId('dl')
+    const b = createLocalId('dl')
+    expect(a).toMatch(/^dl-\d+-[a-z0-9]+$/)
+    expect(a).not.toBe(b)
+    expect(createLocalId()).toMatch(/^local-/)
+  })
+
+  it('formats relative timestamps with Intl.RelativeTimeFormat', () => {
+    const now = Date.UTC(2026, 0, 10, 12)
+    expect(formatRelativeTime(now - 10_000, now)).toBe('just now')
+    expect(formatRelativeTime(now - 5 * 60_000, now)).toBe('5 minutes ago')
+    expect(formatRelativeTime(now - 2 * 3600_000, now)).toBe('2 hours ago')
+    expect(formatRelativeTime(now - 24 * 3600_000, now)).toBe('yesterday')
+    expect(formatRelativeTime(now - 400 * 24 * 3600_000, now)).toBe('last year')
+    expect(formatRelativeTime(Number.NaN, now)).toBe('just now')
   })
 })

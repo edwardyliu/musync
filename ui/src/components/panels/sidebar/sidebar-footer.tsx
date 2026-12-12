@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Folder, LogOut, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useAuth } from '@/components/auth-guard'
+import { useAuth } from '@/components/auth/auth-guard'
 
 interface SidebarFooterProps {
   isCollapsed: boolean
@@ -13,7 +13,9 @@ export function SidebarFooter({ isCollapsed, onOpenAdmin }: SidebarFooterProps) 
   const { user, signOut } = useAuth()
 
   return (
-    <div className={cn('mt-auto space-y-2 border-t p-3', isCollapsed && 'flex flex-col items-center')}>
+    <div
+      className={cn('mt-auto space-y-2 border-t p-3', isCollapsed && 'flex flex-col items-center')}
+    >
       {!isCollapsed && (
         <div className="rounded-md bg-muted/50 px-2.5 py-2 text-xs">
           <div className="flex items-center justify-between gap-2">

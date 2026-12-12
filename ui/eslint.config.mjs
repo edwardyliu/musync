@@ -17,18 +17,37 @@ export default tseslint.config(
       '.vite/**',
       'coverage/**',
       'routeTree.gen.ts',
+      'public/**',
     ],
   },
   js.configs.recommended,
   {
-    files: ['server.mjs'],
+    // Node runtime code: production server + build/asset scripts.
+    files: ['server.mjs', 'server/**/*.mjs', 'scripts/**/*.mjs'],
     languageOptions: {
       globals: {
         console: 'readonly',
         process: 'readonly',
+        Buffer: 'readonly',
         URL: 'readonly',
         Headers: 'readonly',
         Request: 'readonly',
+        Response: 'readonly',
+        setTimeout: 'readonly',
+      },
+    },
+  },
+  {
+    // Service worker template (copied to dist/client/sw.js by scripts/postbuild.mjs).
+    files: ['sw/**/*.js'],
+    languageOptions: {
+      globals: {
+        self: 'readonly',
+        caches: 'readonly',
+        fetch: 'readonly',
+        Response: 'readonly',
+        URL: 'readonly',
+        setTimeout: 'readonly',
       },
     },
   },

@@ -15,20 +15,23 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import {
-  adminCreateInvite,
-  adminListUsers,
-  adminResetUser2fa,
-  adminSetUserActive,
-} from '@/lib/api'
+import { adminCreateInvite, adminListUsers, adminResetUser2fa, adminSetUserActive } from '@/lib/api'
+import { queryKeys } from '@/lib/query-keys'
 import { extractApiError } from '@/lib/utils'
-import { useAuth } from '@/components/auth-guard'
+import { useAuth } from '@/components/auth/auth-guard'
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+
+/** Shareable claim link for an invite token (the token is single-use and expires in 48h). */
+export function buildInviteUrl(origin: string, token?: string | null): string {
+  return `${origin}/invite?token=${encodeURIComponent(token || '')}`
+}
 
 interface FamilyAdminModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
+/** Admin-only: create one-time family invites, reset 2FA, enable/disable accounts. */
 export function FamilyAdminModal({ open, onOpenChange }: FamilyAdminModalProps) {
   const { user: currentUser } = useAuth()
   const queryClient = useQueryClient()
@@ -38,10 +41,10 @@ export function FamilyAdminModal({ open, onOpenChange }: FamilyAdminModalProps) 
   const [folderName, setFolderName] = useState('')
   const [creating, setCreating] = useState(false)
   const [createdInviteUrl, setCreatedInviteUrl] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopyToClipboard('Invite link copied')
 
   const { data: users = [], isLoading } = useQuery({
-    queryKey: ['admin', 'users'],
+    queryKey: queryKeys.adminUsers,
     queryFn: adminListUsers,
     enabled: open && currentUser.role === 'admin',
   })
@@ -57,14 +60,12 @@ export function FamilyAdminModal({ open, onOpenChange }: FamilyAdminModalProps) 
         folder_name: folderName.trim().toLowerCase() || undefined,
         role: 'member',
       })
-      const origin = typeof window !== 'undefined' ? window.location.origin : ''
-      const url = `${origin}/invite?token=${encodeURIComponent(invite.token || '')}`
-      setCreatedInviteUrl(url)
+      setCreatedInviteUrl(buildInviteUrl(window.location.origin, invite.token))
       setUsername('')
       setDisplayName('')
       setFolderName('')
       toast.success(`Invite created for ${invite.username}`)
-      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUsers })
     } catch (err) {
       toast.error(extractApiError(err, 'Failed to create invite'))
     } finally {
@@ -72,23 +73,11 @@ export function FamilyAdminModal({ open, onOpenChange }: FamilyAdminModalProps) 
     }
   }
 
-  const handleCopyInvite = async () => {
-    if (!createdInviteUrl) return
-    try {
-      await navigator.clipboard.writeText(createdInviteUrl)
-      setCopied(true)
-      toast.success('Invite link copied')
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      toast.error('Unable to copy automatically')
-    }
-  }
-
   const handleReset2fa = async (targetUsername: string) => {
     try {
       await adminResetUser2fa(targetUsername)
       toast.success(`2FA reset for ${targetUsername}`)
-      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUsers })
     } catch (err) {
       toast.error(extractApiError(err, 'Failed to reset 2FA'))
     }
@@ -98,7 +87,7 @@ export function FamilyAdminModal({ open, onOpenChange }: FamilyAdminModalProps) 
     try {
       await adminSetUserActive(targetUsername, nextActive)
       toast.success(`${targetUsername} ${nextActive ? 'enabled' : 'disabled'}`)
-      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUsers })
     } catch (err) {
       toast.error(extractApiError(err, 'Failed to update account status'))
     }
@@ -127,6 +116,9 @@ export function FamilyAdminModal({ open, onOpenChange }: FamilyAdminModalProps) 
               <Input
                 id="inv-user"
                 placeholder="alice"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
@@ -150,6 +142,9 @@ export function FamilyAdminModal({ open, onOpenChange }: FamilyAdminModalProps) 
               <Input
                 id="inv-folder"
                 placeholder="alice (default)"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={folderName}
                 onChange={(e) => setFolderName(e.target.value)}
               />
@@ -165,7 +160,14 @@ export function FamilyAdminModal({ open, onOpenChange }: FamilyAdminModalProps) 
               <div className="text-xs font-medium">Share this one-time link (expires in 48h):</div>
               <div className="flex items-center gap-2">
                 <code className="flex-1 truncate font-mono text-xs">{createdInviteUrl}</code>
-                <Button type="button" size="icon" variant="outline" className="h-7 w-7" onClick={handleCopyInvite}>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  className="h-7 w-7"
+                  onClick={() => void copy(createdInviteUrl)}
+                  aria-label="Copy invite link"
+                >
                   {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 </Button>
               </div>
@@ -215,6 +217,7 @@ export function FamilyAdminModal({ open, onOpenChange }: FamilyAdminModalProps) 
                           variant="ghost"
                           className="h-8 w-8"
                           title="Reset 2FA"
+                          aria-label={`Reset 2FA for ${member.username}`}
                           onClick={() => handleReset2fa(member.username)}
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
@@ -224,6 +227,7 @@ export function FamilyAdminModal({ open, onOpenChange }: FamilyAdminModalProps) 
                           variant="ghost"
                           className="h-8 w-8"
                           title={member.is_active ? 'Disable user' : 'Enable user'}
+                          aria-label={`${member.is_active ? 'Disable' : 'Enable'} ${member.username}`}
                           onClick={() => handleToggleActive(member.username, !member.is_active)}
                         >
                           {member.is_active ? (

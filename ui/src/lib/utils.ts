@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import { AxiosError } from 'axios'
+import { AxiosError, isAxiosError } from 'axios'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -36,12 +36,34 @@ export function sanitizeRedirectPath(raw?: string | null): string {
   return trimmed
 }
 
+export const OFFLINE_MESSAGE = 'You appear to be offline. Check your connection and try again.'
+
+/**
+ * True when a request never got an HTTP response (offline, DNS failure, proxy down,
+ * CORS rejection, client timeout). Callers use this to avoid treating connectivity
+ * problems as authentication failures — critical for home-screen PWAs, which are
+ * often launched with flaky mobile connectivity.
+ */
+export function isNetworkError(error: unknown): boolean {
+  return isAxiosError(error) && !error.response
+}
+
+/** True when the API rejected the request because the session is missing or expired. */
+export function isUnauthorizedError(error: unknown): boolean {
+  return isAxiosError(error) && error.response?.status === 401
+}
+
 /**
  * Extract a human-readable error message from a FastAPI Axios error response.
  */
 export function extractApiError(error: unknown, fallback = 'Request failed'): string {
   if (error instanceof AxiosError) {
-    const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail
+    if (!error.response) {
+      return error.code === AxiosError.ECONNABORTED || error.code === AxiosError.ETIMEDOUT
+        ? 'The server took too long to respond. Please try again.'
+        : OFFLINE_MESSAGE
+    }
+    const detail = (error.response.data as { detail?: unknown } | undefined)?.detail
     if (typeof detail === 'string' && detail.trim()) {
       return detail
     }
@@ -61,4 +83,51 @@ export function extractApiError(error: unknown, fallback = 'Request failed'): st
     return error.message
   }
   return fallback
+}
+
+/**
+ * Keyboard handler for non-button elements with role="button": activates on
+ * Enter/Space like a native button (Space would otherwise scroll the list).
+ */
+export function onActivateKey(activate: () => void) {
+  return (event: { key: string; preventDefault: () => void }) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      activate()
+    }
+  }
+}
+
+/**
+ * Locally-unique id for optimistic UI entries. Deliberately avoids
+ * `crypto.randomUUID()`, which is undefined outside secure contexts (plain-HTTP LAN access).
+ */
+export function createLocalId(prefix = 'local'): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+}
+
+const RELATIVE_TIME_UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+  ['year', 365 * 24 * 3600],
+  ['month', 30 * 24 * 3600],
+  ['week', 7 * 24 * 3600],
+  ['day', 24 * 3600],
+  ['hour', 3600],
+  ['minute', 60],
+]
+const relativeTimeFormatter = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+
+/**
+ * "5 minutes ago" / "yesterday" style timestamps via the built-in Intl API
+ * (replaces date-fns' formatDistanceToNow without shipping a date library).
+ */
+export function formatRelativeTime(timestamp: number, now: number = Date.now()): string {
+  const deltaSeconds = (timestamp - now) / 1000
+  const absolute = Math.abs(deltaSeconds)
+  if (!Number.isFinite(absolute) || absolute < 45) return 'just now'
+  for (const [unit, seconds] of RELATIVE_TIME_UNITS) {
+    if (absolute >= seconds) {
+      return relativeTimeFormatter.format(Math.round(deltaSeconds / seconds), unit)
+    }
+  }
+  return relativeTimeFormatter.format(Math.round(deltaSeconds / 60), 'minute')
 }

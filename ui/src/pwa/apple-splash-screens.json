@@ -1,0 +1,128 @@
+{
+  "$comment": "iOS launch images (apple-touch-startup-image). Sizes are CSS points + device pixel ratio. Consumed by src/pwa/apple-splash.ts (head links) and scripts/generate-pwa-assets.mjs (PNG output). Regenerate PNGs after editing: npm run generate:pwa-assets",
+  "screens": [
+    {
+      "width": 440,
+      "height": 956,
+      "ratio": 3,
+      "landscape": false,
+      "devices": "iPhone 16 Pro Max, 17 Pro Max"
+    },
+    { "width": 420, "height": 912, "ratio": 3, "landscape": false, "devices": "iPhone Air" },
+    {
+      "width": 402,
+      "height": 874,
+      "ratio": 3,
+      "landscape": false,
+      "devices": "iPhone 16 Pro, 17, 17 Pro"
+    },
+    {
+      "width": 430,
+      "height": 932,
+      "ratio": 3,
+      "landscape": false,
+      "devices": "iPhone 14 Pro Max, 15 Plus, 15 Pro Max, 16 Plus"
+    },
+    {
+      "width": 393,
+      "height": 852,
+      "ratio": 3,
+      "landscape": false,
+      "devices": "iPhone 14 Pro, 15, 15 Pro, 16"
+    },
+    {
+      "width": 428,
+      "height": 926,
+      "ratio": 3,
+      "landscape": false,
+      "devices": "iPhone 12/13 Pro Max, 14 Plus"
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "ratio": 3,
+      "landscape": false,
+      "devices": "iPhone 12, 13, 14, 16e"
+    },
+    {
+      "width": 375,
+      "height": 812,
+      "ratio": 3,
+      "landscape": false,
+      "devices": "iPhone X, XS, 11 Pro, 12/13 mini"
+    },
+    {
+      "width": 414,
+      "height": 896,
+      "ratio": 3,
+      "landscape": false,
+      "devices": "iPhone XS Max, 11 Pro Max"
+    },
+    { "width": 414, "height": 896, "ratio": 2, "landscape": false, "devices": "iPhone XR, 11" },
+    { "width": 414, "height": 736, "ratio": 3, "landscape": false, "devices": "iPhone 8 Plus" },
+    {
+      "width": 375,
+      "height": 667,
+      "ratio": 2,
+      "landscape": false,
+      "devices": "iPhone SE (2nd/3rd gen), 8"
+    },
+    {
+      "width": 1032,
+      "height": 1376,
+      "ratio": 2,
+      "landscape": true,
+      "devices": "iPad Pro 13-inch (M4)"
+    },
+    {
+      "width": 1024,
+      "height": 1366,
+      "ratio": 2,
+      "landscape": true,
+      "devices": "iPad Pro 12.9-inch, iPad Air 13-inch"
+    },
+    {
+      "width": 834,
+      "height": 1210,
+      "ratio": 2,
+      "landscape": true,
+      "devices": "iPad Pro 11-inch (M4)"
+    },
+    { "width": 834, "height": 1194, "ratio": 2, "landscape": true, "devices": "iPad Pro 11-inch" },
+    {
+      "width": 820,
+      "height": 1180,
+      "ratio": 2,
+      "landscape": true,
+      "devices": "iPad Air 10.9/11-inch, iPad (10th gen)"
+    },
+    {
+      "width": 834,
+      "height": 1112,
+      "ratio": 2,
+      "landscape": true,
+      "devices": "iPad Air (3rd gen), iPad Pro 10.5-inch"
+    },
+    {
+      "width": 810,
+      "height": 1080,
+      "ratio": 2,
+      "landscape": true,
+      "devices": "iPad (7th-9th gen)"
+    },
+    {
+      "width": 744,
+      "height": 1133,
+      "ratio": 2,
+      "landscape": true,
+      "devices": "iPad mini (6th/7th gen)"
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "ratio": 2,
+      "landscape": true,
+      "devices": "iPad mini (5th gen), iPad 9.7-inch"
+    }
+  ]
+}

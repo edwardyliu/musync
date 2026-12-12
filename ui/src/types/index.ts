@@ -1,3 +1,7 @@
+/**
+ * Shared UI types. API response shapes mirror the Pydantic models in
+ * `api/src/musync_api/models/` — keep field names in snake_case to match the wire format.
+ */
 export type UserRole = 'admin' | 'member'
 
 export interface UserInfo {
@@ -106,6 +110,14 @@ export interface MediaPodcast {
 export type CatalogItem = MediaTrack | MediaAlbum | MediaArtist | MediaPodcast
 
 export type SearchSource = 'catalog' | 'youtube' | 'url'
+
+/**
+ * Search results tagged by source: the catalog returns typed media items, while
+ * YouTube search and direct-URL inspection both return yt-dlp download candidates.
+ */
+export type SearchResultData =
+  | { source: 'catalog'; items: CatalogItem[] }
+  | { source: 'youtube' | 'url'; items: DownloadCandidate[] }
 export type MediaCategory = 'music' | 'podcast'
 export type LibraryScope = 'personal' | 'shared'
 export type DownloadQuality = '128' | '160' | '192' | '256' | '320'

@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { useStore } from '@/store/useStore'
+import {
+  INTERRUPTED_DOWNLOAD_MESSAGE,
+  markInterruptedDownloads,
+  MAX_LOCAL_ITEMS,
+  useStore,
+} from '@/store/useStore'
 
 describe('ui/src/store/useStore', () => {
   beforeEach(() => {
@@ -50,5 +55,56 @@ describe('ui/src/store/useStore', () => {
 
     store.clearPendingDownloads()
     expect(useStore.getState().pendingDownloads).toEqual([])
+  })
+
+  it('caps local lists and wipes everything on resetLocalData', () => {
+    const store = useStore.getState()
+    for (let i = 0; i < MAX_LOCAL_ITEMS + 5; i++) {
+      store.addSearchHistory({ query: `q${i}`, source: 'catalog', limit: 10, timestamp: i })
+      store.addPendingDownload({ id: `d${i}`, timestamp: i, status: 'pending', trackName: 't' })
+    }
+    expect(useStore.getState().searchHistory).toHaveLength(MAX_LOCAL_ITEMS)
+    expect(useStore.getState().pendingDownloads).toHaveLength(MAX_LOCAL_ITEMS)
+
+    useStore.getState().resetLocalData()
+    expect(useStore.getState().searchHistory).toEqual([])
+    expect(useStore.getState().pendingDownloads).toEqual([])
+  })
+
+  it('marks downloads left pending by a previous session as interrupted', () => {
+    expect(
+      markInterruptedDownloads([
+        { id: 'a', timestamp: 1, status: 'pending', trackName: 'A' },
+        { id: 'b', timestamp: 2, status: 'failure', trackName: 'B', message: 'boom' },
+        { id: 'c', timestamp: 3, status: 'pending', trackName: 'C', message: 'kept' },
+      ]),
+    ).toEqual([
+      {
+        id: 'a',
+        timestamp: 1,
+        status: 'failure',
+        trackName: 'A',
+        message: INTERRUPTED_DOWNLOAD_MESSAGE,
+      },
+      { id: 'b', timestamp: 2, status: 'failure', trackName: 'B', message: 'boom' },
+      { id: 'c', timestamp: 3, status: 'failure', trackName: 'C', message: 'kept' },
+    ])
+  })
+
+  it('rehydrates persisted state through markInterruptedDownloads', async () => {
+    localStorage.setItem(
+      'musync-storage-v1',
+      JSON.stringify({
+        state: {
+          searchHistory: [{ query: 'x', source: 'catalog', limit: 10, timestamp: 1 }],
+          pendingDownloads: [{ id: 'p', timestamp: 1, status: 'pending', trackName: 'P' }],
+        },
+        version: 0,
+      }),
+    )
+    await useStore.persist.rehydrate()
+    expect(useStore.getState().searchHistory).toHaveLength(1)
+    expect(useStore.getState().pendingDownloads[0].status).toBe('failure')
+    localStorage.clear()
   })
 })
