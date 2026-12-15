@@ -14,5 +14,5 @@ npm run dev                   # Vite dev server, proxies /api/* -> :8000
 npm run check                 # typecheck + lint + tests
 npm run build                 # vite build + sw.js + .br/.gz precompression
 npm start                     # production server (server.mjs) on :3000
-npm run generate:pwa-assets   # regenerate icons + iOS splash screens from public/icon.svg
+npm run generate:pwa-assets   # regenerate favicon, icons + iOS splash screens from public/icon.svg
 ```

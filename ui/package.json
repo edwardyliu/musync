@@ -1,8 +1,35 @@
 {
   "name": "ui",
   "version": "1.0.0",
+  "description": "Self-hosted family music & podcast downloader web app for Navidrome",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "homepage": "https://github.com/edwardyliu/musync",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/edwardyliu/musync.git",
+    "directory": "ui"
+  },
+  "bugs": {
+    "url": "https://github.com/edwardyliu/musync/issues"
+  },
+  "keywords": [
+    "musync",
+    "self-hosted",
+    "navidrome",
+    "subsonic",
+    "opensubsonic",
+    "music",
+    "music-downloader",
+    "podcast",
+    "yt-dlp",
+    "homelab",
+    "pwa",
+    "react",
+    "tanstack-start",
+    "tailwindcss"
+  ],
   "scripts": {
     "dev": "vite dev",
     "build": "vite build && node scripts/postbuild.mjs",

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import { Loader2, RefreshCw, WifiOff } from 'lucide-react'
 
+import { BrandLogo } from '@/components/app/brand-logo'
 import { Button } from '@/components/ui/button'
 import { getAuthStatus, logout } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -92,8 +93,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
   if (!contextValue) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-background">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background">
+        <BrandLogo className="h-12 w-12 rounded-xl shadow-md" decorative={false} />
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />
       </div>
     )
   }
@@ -105,8 +107,11 @@ function ServerUnreachable({ retrying, onRetry }: { retrying: boolean; onRetry: 
   return (
     <div className="safe-top safe-bottom safe-x flex min-h-dvh items-center justify-center bg-background p-6">
       <div className="mx-auto flex max-w-sm flex-col items-center text-center">
-        <div className="mb-4 rounded-2xl bg-muted p-4">
-          <WifiOff className="h-7 w-7 text-muted-foreground" />
+        <div className="relative mb-4">
+          <BrandLogo className="h-14 w-14 rounded-2xl shadow-md" />
+          <div className="absolute -right-1.5 -bottom-1.5 flex h-6 w-6 items-center justify-center rounded-full border-2 border-background bg-muted text-muted-foreground">
+            <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+          </div>
         </div>
         <h1 className="text-lg font-semibold">Can&apos;t reach MuSync</h1>
         <p className="mt-1.5 text-sm text-muted-foreground">

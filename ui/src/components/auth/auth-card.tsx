@@ -1,5 +1,6 @@
 import type * as React from 'react'
 
+import { BrandLogo } from '@/components/app/brand-logo'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 interface AuthCardProps {
@@ -17,7 +18,11 @@ interface AuthCardProps {
 export function AuthCard({ icon, title, description, children }: AuthCardProps) {
   return (
     <div className="safe-top safe-bottom safe-x flex min-h-dvh flex-col bg-background">
-      <main className="flex flex-1 items-center justify-center px-4 py-8">
+      <main className="flex flex-1 flex-col items-center justify-center px-4 py-8">
+        <div className="mb-5 flex items-center gap-2.5">
+          <BrandLogo className="h-9 w-9 rounded-xl shadow-sm" />
+          <span className="text-lg font-semibold tracking-tight">MuSync</span>
+        </div>
         <Card className="w-full max-w-md">
           <CardHeader className="space-y-2">
             <div className="flex items-center gap-2">

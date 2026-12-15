@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ChevronRight, Menu, Music2, RefreshCw } from 'lucide-react'
+import { ChevronRight, Menu, RefreshCw } from 'lucide-react'
 
+import { BrandLogo } from '@/components/app/brand-logo'
 import { ThemeToggle } from '@/components/app/theme-toggle'
 import { useAuth } from '@/components/auth/auth-guard'
 import { DownloadDetailsModal } from '@/components/modals/download-details-modal'
@@ -102,9 +103,7 @@ export function Sidebar() {
             </Sheet>
 
             <div className="flex min-w-0 items-center gap-2">
-              <div className="rounded-lg bg-primary/10 p-1.5">
-                <Music2 className="h-4 w-4 text-primary" />
-              </div>
+              <BrandLogo className="h-7 w-7 rounded-lg shadow-xs" />
               <span className="truncate text-sm font-semibold tracking-tight">MuSync</span>
               <span className="hidden truncate rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground min-[390px]:inline">
                 /{user.folder_name}

@@ -29,7 +29,7 @@ ui/                      React 19 + TanStack Start/Router/Query + Tailwind v4 + 
   sw/sw.js               Service worker template (postbuild injects build id + precache list)
   scripts/
     postbuild.mjs        Emits dist/client/sw.js, precompresses assets (runs in `npm run build`)
-    generate-pwa-assets.mjs  Regenerates all icons + iOS splash PNGs from public/icon.svg
+    generate-pwa-assets.mjs  Regenerates favicon.ico, PWA/Apple icons + iOS splash PNGs from public/icon.svg
   public/                Static files copied verbatim (manifest, icons, splash/, offline.html)
   src/
     app/                 File-based routes: __root.tsx (document head, PWA meta), index, login, invite

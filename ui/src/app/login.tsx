@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Music2, Shield } from 'lucide-react'
+import { KeyRound, Shield } from 'lucide-react'
 
 import { AuthCard, FormError } from '@/components/auth/auth-card'
 import { TotpEnrollmentPanel } from '@/components/auth/totp-enrollment-panel'
@@ -75,7 +75,7 @@ function LoginPage() {
 
   return (
     <AuthCard
-      icon={step.kind === 'password' ? <Music2 /> : <Shield />}
+      icon={step.kind === 'password' ? <KeyRound /> : <Shield />}
       title={copy.title}
       description={copy.description}
     >

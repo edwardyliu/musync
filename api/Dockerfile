@@ -19,6 +19,11 @@ RUN uv sync --frozen --no-dev --no-editable
 
 FROM python:3.12-slim-bookworm AS runtime
 
+LABEL org.opencontainers.image.title="MuSync API" \
+      org.opencontainers.image.description="Self-hosted family music & podcast downloader API for Navidrome" \
+      org.opencontainers.image.source="https://github.com/edwardyliu/musync" \
+      org.opencontainers.image.licenses="MIT"
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH" \

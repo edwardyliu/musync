@@ -1,4 +1,19 @@
-# MuSync
+<div align="center">
+  <img src="ui/public/icon.svg" width="96" height="96" alt="MuSync logo" />
+  <h1>MuSync</h1>
+  <p>
+    <strong>Self-hosted, family-only music &amp; podcast downloader for homelabs and Navidrome</strong>
+  </p>
+  <p>
+    <a href="https://github.com/edwardyliu/musync/blob/main/README.md#license"><img src="https://img.shields.io/badge/license-MIT-6091ff?style=flat-square" alt="MIT License" /></a>
+    <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" />
+    <img src="https://img.shields.io/badge/FastAPI-backend-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
+    <img src="https://img.shields.io/badge/React_19-TanStack_Start-38bdf8?style=flat-square&logo=react&logoColor=0b0e18" alt="React 19 + TanStack Start" />
+    <img src="https://img.shields.io/badge/Docker-Compose-2496ed?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose" />
+    <img src="https://img.shields.io/badge/Navidrome-OpenSubsonic-818cf8?style=flat-square" alt="Navidrome / OpenSubsonic" />
+    <img src="https://img.shields.io/badge/PWA-Installable-6366f1?style=flat-square" alt="Installable PWA" />
+  </p>
+</div>
 
 A self-hosted, family-only music and podcast downloader for homelabs (`https://musync.example.com`), powered by **Docker Compose**, **`uv` + FastAPI**, **yt-dlp**, **zero-API-key catalog search & audio previews**, **SQLite**, **mandatory TOTP 2FA**, **per-user media folders**, and **Navidrome** multi-library streaming.
 

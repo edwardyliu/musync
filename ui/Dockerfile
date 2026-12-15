@@ -16,6 +16,11 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:22-alpine AS runtime
 
+LABEL org.opencontainers.image.title="MuSync UI" \
+      org.opencontainers.image.description="Self-hosted family music & podcast downloader web app for Navidrome" \
+      org.opencontainers.image.source="https://github.com/edwardyliu/musync" \
+      org.opencontainers.image.licenses="MIT"
+
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=3000 \

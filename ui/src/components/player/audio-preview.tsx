@@ -1,6 +1,7 @@
 import * as React from 'react'
-import { Pause, Play, Volume2, X } from 'lucide-react'
+import { Pause, Play, X } from 'lucide-react'
 
+import { BrandLogo } from '@/components/app/brand-logo'
 import { Button } from '@/components/ui/button'
 import type { PreviewTrack } from '@/lib/media'
 import { formatDuration } from '@/lib/utils'
@@ -125,9 +126,7 @@ export function AudioPreviewProvider({ children }: { children: React.ReactNode }
                 className="h-10 w-10 shrink-0 rounded-md object-cover shadow-xs"
               />
             ) : (
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-secondary">
-                <Volume2 className="h-4 w-4 text-muted-foreground" />
-              </div>
+              <BrandLogo className="h-10 w-10 shrink-0 rounded-md shadow-xs" />
             )}
 
             <div className="min-w-0 flex-1">
@@ -202,7 +201,9 @@ function useMediaSession(
     session.metadata = new MediaMetadata({
       title: current.title,
       artist: current.artist,
-      artwork: current.artworkUrl ? [{ src: current.artworkUrl, sizes: '600x600' }] : [],
+      artwork: current.artworkUrl
+        ? [{ src: current.artworkUrl, sizes: '600x600' }]
+        : [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
     })
 
     const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [

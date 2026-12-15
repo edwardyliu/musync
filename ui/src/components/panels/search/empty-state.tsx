@@ -1,5 +1,4 @@
-import { Sparkles } from 'lucide-react'
-
+import { BrandLogo } from '@/components/app/brand-logo'
 import { Button } from '@/components/ui/button'
 import type { SearchSource } from '@/types'
 
@@ -18,9 +17,7 @@ export function SearchEmptyState({
 }) {
   return (
     <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-      <div className="mb-4 rounded-2xl bg-primary/10 p-4">
-        <Sparkles className="h-7 w-7 text-primary" />
-      </div>
+      <BrandLogo className="mb-5 h-16 w-16 rounded-2xl shadow-lg shadow-primary/15" />
       <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
         Search, Listen &amp; Save to Navidrome
       </h2>

@@ -1,5 +1,6 @@
-import { ChevronLeft, Music2, X } from 'lucide-react'
+import { ChevronLeft, X } from 'lucide-react'
 
+import { BrandLogo } from '@/components/app/brand-logo'
 import { ThemeToggle } from '@/components/app/theme-toggle'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -20,10 +21,8 @@ export function SidebarHeader({ isCollapsed, onToggleCollapse, onClose }: Sideba
         isCollapsed ? 'flex-col gap-3' : 'justify-between',
       )}
     >
-      <div className="flex items-center gap-2">
-        <div className="rounded-lg bg-primary/10 p-1.5">
-          <Music2 className="h-5 w-5 text-primary" />
-        </div>
+      <div className="flex items-center gap-2.5">
+        <BrandLogo className="h-8 w-8 rounded-lg shadow-xs" decorative={!isCollapsed} />
         {!isCollapsed && <span className="text-sm font-semibold tracking-tight">MuSync</span>}
       </div>
       {!isCollapsed && (

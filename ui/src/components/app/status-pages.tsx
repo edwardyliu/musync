@@ -1,6 +1,7 @@
 import { useRouter, type ErrorComponentProps } from '@tanstack/react-router'
 import { RefreshCw } from 'lucide-react'
 
+import { BrandLogo } from '@/components/app/brand-logo'
 import { Button } from '@/components/ui/button'
 
 function StatusCard({
@@ -15,6 +16,10 @@ function StatusCard({
   return (
     <div className="safe-top safe-bottom safe-x flex min-h-dvh items-center justify-center bg-background p-6">
       <div className="mx-auto w-full max-w-md rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+        <div className="mb-4 flex items-center gap-2">
+          <BrandLogo className="h-7 w-7 rounded-lg shadow-xs" />
+          <span className="text-sm font-semibold tracking-tight">MuSync</span>
+        </div>
         <div className="text-sm text-muted-foreground">{eyebrow}</div>
         <h1 className="mt-2 text-2xl font-semibold">{title}</h1>
         {children}

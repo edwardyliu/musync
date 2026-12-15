@@ -1,4 +1,55 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#10121a"/>
-  <path d="M352 128v192a56 56 0 1 1-32-50.6V180l-128 28v144a56 56 0 1 1-32-50.6V160a16 16 0 0 1 12.6-15.6l160-35A16 16 0 0 1 352 128z" fill="#6091ff"/>
+  <defs>
+    <linearGradient id="bg-base" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1b2242"/>
+      <stop offset="52%" stop-color="#101322"/>
+      <stop offset="100%" stop-color="#090b14"/>
+    </linearGradient>
+    <radialGradient id="bg-glow" cx="256" cy="244" r="244" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6091ff" stop-opacity="0.28"/>
+      <stop offset="50%" stop-color="#6366f1" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#10121a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bg-bloom-tr" cx="378" cy="134" r="186" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bg-bloom-bl" cx="134" cy="382" r="186" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818cf8" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim-sheen" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="50%" stop-color="#818cf8" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="arc-top" x1="86" y1="224" x2="426" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818cf8"/>
+      <stop offset="52%" stop-color="#6091ff"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="arc-bottom" x1="426" y1="288" x2="86" y2="336" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="52%" stop-color="#6091ff"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="note-fill" x1="256" y1="150" x2="256" y2="344" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dbeafe"/>
+    </linearGradient>
+  </defs>
+  <g id="background">
+    <rect width="512" height="512" rx="116" fill="url(#bg-base)"/>
+    <rect width="512" height="512" rx="116" fill="url(#bg-glow)"/>
+    <rect width="512" height="512" rx="116" fill="url(#bg-bloom-tr)"/>
+    <rect width="512" height="512" rx="116" fill="url(#bg-bloom-bl)"/>
+    <path d="M116 0H396A116 116 0 0 1 512 116V396A116 116 0 0 1 396 512H116A116 116 0 0 1 0 396V116A116 116 0 0 1 116 0Z M116 4H396A112 112 0 0 1 508 116V396A112 112 0 0 1 396 508H116A112 112 0 0 1 4 396V116A112 112 0 0 1 116 4Z" fill="url(#rim-sheen)" fill-rule="evenodd" data-rounded-only="true"/>
+  </g>
+  <g id="glyph">
+    <path d="M112.2 225.4 A15 15 0 0 1 82.9 219.2 A177 177 0 0 1 399.2 152 L406.5 148.8 Q413.3 145.9 413.2 153.2 L412.8 203.1 Q412.7 211.1 406.1 206.5 L366.2 179 Q360 174.7 367.2 172.3 L374.9 169.6 A147 147 0 0 0 112.2 225.4 Z" fill="url(#arc-top)"/>
+    <path d="M399.8 286.6 A15 15 0 0 1 429.1 292.8 A177 177 0 0 1 112.8 360 L105.5 363.2 Q98.7 366.1 98.8 358.8 L99.2 308.9 Q99.3 300.9 105.9 305.5 L145.8 333 Q152 337.3 144.8 339.7 L137.1 342.4 A147 147 0 0 0 399.8 286.6 Z" fill="url(#arc-bottom)"/>
+    <path d="M216 311.8 L216 192 Q216 178 229.7 175.2 L320.3 156.8 Q334 154 334 168 L334 291.8 L310 291.8 L310 200.9 Q310 192.9 302.2 194.5 L247.8 205.5 Q240 207.1 240 215.1 L240 311.8 Z" fill="url(#note-fill)"/>
+    <path d="M176.3 324.2 A33 25 -18 1 0 239.1 303.8 A33 25 -18 1 0 176.3 324.2 Z" fill="url(#note-fill)"/>
+    <path d="M270.3 304.2 A33 25 -18 1 0 333.1 283.8 A33 25 -18 1 0 270.3 304.2 Z" fill="url(#note-fill)"/>
+  </g>
 </svg>

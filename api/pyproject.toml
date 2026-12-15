@@ -7,17 +7,48 @@ name = "musync-api"
 version = "1.0.0"
 description = "Self-hosted family music & podcast downloader API with TOTP 2FA and Navidrome integration"
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.11"
 authors = [{ name = "MuSync Contributors" }]
+keywords = [
+    "musync",
+    "self-hosted",
+    "navidrome",
+    "subsonic",
+    "opensubsonic",
+    "music",
+    "music-downloader",
+    "podcast",
+    "yt-dlp",
+    "fastapi",
+    "homelab",
+    "id3-tags",
+    "totp",
+    "2fa",
+    "sqlite",
+]
 classifiers = [
     "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
     "Natural Language :: English",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Topic :: Multimedia :: Sound/Audio :: Players",
 ]
+
+[project.urls]
+Homepage = "https://github.com/edwardyliu/musync"
+Repository = "https://github.com/edwardyliu/musync"
+Issues = "https://github.com/edwardyliu/musync/issues"
+Documentation = "https://github.com/edwardyliu/musync/blob/main/docs/DESIGN.md"
 
 dependencies = [
     "argon2-cffi>=25.1.0",

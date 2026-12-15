@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Regenerate every raster PWA asset from `public/icon.svg`:
+ * Regenerate every raster PWA & favicon asset from `public/icon.svg`:
  *
+ *   public/favicon.ico                               multi-size 16/32/48 browser favicon
  *   public/icon-192.png, icon-512.png                manifest "any" icons (rounded, transparent corners)
  *   public/icon-maskable-192.png, -512.png           manifest "maskable" icons (full-bleed, Android)
  *   public/apple-touch-icon.png (180), -167, -152    iOS home-screen icons (opaque, full-bleed;
@@ -11,9 +12,8 @@
  *
  * Usage: npm run generate:pwa-assets   (commit the output; it is not run during builds)
  *
- * Zero dependencies: a tiny SVG-path flattener + anti-aliased scanline rasterizer + PNG
- * encoder on top of node:zlib. It supports the subset icon.svg uses: one <rect> (with rx)
- * and <path> elements with M/L/H/V/C/Q/A/Z commands and solid hex fills.
+ * Zero dependencies: an SVG-path flattener + anti-aliased scanline rasterizer (solid fills,
+ * linear & radial gradients, evenodd/nonzero rules) + PNG & ICO encoder on top of node:zlib.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -30,15 +30,13 @@ const SPLASH_BACKGROUND = '#10121a'
 const SPLASH_ICON_RATIO = 0.22
 /** Glyph scale for maskable icons so it stays inside the 80% circular safe zone. */
 const MASKABLE_GLYPH_SCALE = 0.85
-/** Vertical sub-samples per pixel row for anti-aliasing (horizontal coverage is exact). */
-const SUBSAMPLES = 5
 
 // ---------------------------------------------------------------------------------------
 // SVG parsing
 // ---------------------------------------------------------------------------------------
 
 function attr(tag, name) {
-  const match = tag.match(new RegExp(`\\s${name}="([^"]*)"`))
+  const match = tag.match(new RegExp(`\\b${name}="([^"]*)"`))
   return match ? match[1] : undefined
 }
 
@@ -48,24 +46,151 @@ function parseHexColor(hex) {
   return [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16))
 }
 
-function parseIconSvg(source) {
+function parsePercentOrNumber(val, fallback) {
+  if (val === undefined) return fallback
+  return val.endsWith('%') ? Number.parseFloat(val) / 100 : Number.parseFloat(val)
+}
+
+function parseGradients(source) {
+  const gradients = new Map()
+  const pattern = /<(linearGradient|radialGradient)\b([^>]*)>([\s\S]*?)<\/\1>/g
+  for (const [, kind, openAttrs, body] of source.matchAll(pattern)) {
+    const id = attr(openAttrs, 'id')
+    if (!id) continue
+    const units = attr(openAttrs, 'gradientUnits') || 'objectBoundingBox'
+    const stops = [...body.matchAll(/<stop\b[^>]*>/g)]
+      .map(([stopTag]) => ({
+        offset: parsePercentOrNumber(attr(stopTag, 'offset'), 0),
+        color: parseHexColor(attr(stopTag, 'stop-color') || '#000000'),
+        opacity: Number.parseFloat(attr(stopTag, 'stop-opacity') ?? '1'),
+      }))
+      .sort((a, b) => a.offset - b.offset)
+
+    if (kind === 'linearGradient') {
+      gradients.set(id, {
+        kind: 'linear',
+        units,
+        x1: parsePercentOrNumber(attr(openAttrs, 'x1'), 0),
+        y1: parsePercentOrNumber(attr(openAttrs, 'y1'), 0),
+        x2: parsePercentOrNumber(attr(openAttrs, 'x2'), 1),
+        y2: parsePercentOrNumber(attr(openAttrs, 'y2'), 0),
+        stops,
+      })
+    } else {
+      gradients.set(id, {
+        kind: 'radial',
+        units,
+        cx: parsePercentOrNumber(attr(openAttrs, 'cx'), 0.5),
+        cy: parsePercentOrNumber(attr(openAttrs, 'cy'), 0.5),
+        r: parsePercentOrNumber(attr(openAttrs, 'r'), 0.5),
+        stops,
+      })
+    }
+  }
+  return gradients
+}
+
+function parsePaint(fill, gradients) {
+  if (!fill || fill === 'none') return null
+  const urlMatch = fill.match(/^url\(#([^)]+)\)$/)
+  if (urlMatch) {
+    const grad = gradients.get(urlMatch[1])
+    if (!grad) throw new Error(`Unknown gradient "${urlMatch[1]}" in icon.svg`)
+    return grad
+  }
+  return { kind: 'solid', color: parseHexColor(fill) }
+}
+
+function parseElements(fragment, gradients, canvasSize) {
+  const elements = []
+  const tagPattern = /<(rect|circle|ellipse|path)\b[^>]*>/g
+  for (const [tag, name] of fragment.matchAll(tagPattern)) {
+    const paint = parsePaint(attr(tag, 'fill'), gradients)
+    if (!paint) continue
+    const opacity =
+      Number.parseFloat(attr(tag, 'opacity') ?? '1') *
+      Number.parseFloat(attr(tag, 'fill-opacity') ?? '1')
+    const roundedOnly = attr(tag, 'data-rounded-only') === 'true'
+    const fillRule = attr(tag, 'fill-rule') === 'evenodd' ? 'evenodd' : 'nonzero'
+
+    if (name === 'rect') {
+      elements.push({
+        type: 'rect',
+        x: Number(attr(tag, 'x') || 0),
+        y: Number(attr(tag, 'y') || 0),
+        width: Number(attr(tag, 'width') || canvasSize),
+        height: Number(attr(tag, 'height') || canvasSize),
+        rx: Number(attr(tag, 'rx') || attr(tag, 'ry') || 0),
+        paint,
+        opacity,
+        roundedOnly,
+        fillRule,
+      })
+    } else if (name === 'circle') {
+      const cx = Number(attr(tag, 'cx') || 0)
+      const cy = Number(attr(tag, 'cy') || 0)
+      const r = Number(attr(tag, 'r') || 0)
+      elements.push({
+        type: 'path',
+        d: `M${cx - r} ${cy}A${r} ${r} 0 1 0 ${cx + r} ${cy}A${r} ${r} 0 1 0 ${cx - r} ${cy}Z`,
+        paint,
+        opacity,
+        roundedOnly,
+        fillRule,
+      })
+    } else if (name === 'ellipse') {
+      const cx = Number(attr(tag, 'cx') || 0)
+      const cy = Number(attr(tag, 'cy') || 0)
+      const rx = Number(attr(tag, 'rx') || 0)
+      const ry = Number(attr(tag, 'ry') || 0)
+      elements.push({
+        type: 'path',
+        d: `M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`,
+        paint,
+        opacity,
+        roundedOnly,
+        fillRule,
+      })
+    } else if (name === 'path') {
+      elements.push({
+        type: 'path',
+        d: attr(tag, 'd') || '',
+        paint,
+        opacity,
+        roundedOnly,
+        fillRule,
+      })
+    }
+  }
+  return elements
+}
+
+export function parseIconSvg(source) {
   const viewBox = (attr(source.match(/<svg[^>]*>/)[0], 'viewBox') || '0 0 512 512')
     .split(/[\s,]+/)
     .map(Number)
-  const rectTag = source.match(/<rect\b[^>]*>/)?.[0]
-  const background = rectTag
-    ? {
-        width: Number(attr(rectTag, 'width')),
-        height: Number(attr(rectTag, 'height')),
-        rx: Number(attr(rectTag, 'rx') || 0),
-        color: parseHexColor(attr(rectTag, 'fill')),
-      }
-    : null
-  const paths = [...source.matchAll(/<path\b[^>]*>/g)].map(([tag]) => ({
-    d: attr(tag, 'd'),
-    color: parseHexColor(attr(tag, 'fill')),
-  }))
-  return { size: viewBox[2], background, paths }
+  const size = viewBox[2]
+  const gradients = parseGradients(source)
+  const withoutDefs = source.replace(/<defs\b[^>]*>[\s\S]*?<\/defs>/g, '')
+
+  const bgGroup = withoutDefs.match(/<g\b[^>]*\bid="background"[^>]*>([\s\S]*?)<\/g>/)
+  const glyphGroup = withoutDefs.match(/<g\b[^>]*\bid="glyph"[^>]*>([\s\S]*?)<\/g>/)
+
+  let backgroundElements
+  let glyphElements
+  if (bgGroup || glyphGroup) {
+    backgroundElements = bgGroup ? parseElements(bgGroup[1], gradients, size) : []
+    glyphElements = glyphGroup ? parseElements(glyphGroup[1], gradients, size) : []
+  } else {
+    const all = parseElements(withoutDefs, gradients, size)
+    const firstRectIdx = all.findIndex((el) => el.type === 'rect')
+    backgroundElements = firstRectIdx >= 0 ? [all[firstRectIdx]] : []
+    glyphElements = all.filter((_, idx) => idx !== firstRectIdx)
+  }
+
+  const baseRect = backgroundElements.find((el) => el.type === 'rect')
+  const cornerRadius = baseRect ? baseRect.rx : 0
+  return { size, cornerRadius, backgroundElements, glyphElements }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -142,7 +267,7 @@ function flattenBezier(p0, controls, p3) {
 
 function flattenPath(d) {
   const tokens = [
-    ...d.matchAll(/([MmLlHhVvCcQqAaZz])|(-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)/g),
+    ...d.matchAll(/([MmLlHhVvCcSsQqTtAaZz])|(-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)/g),
   ].map((m) => m[1] ?? Number(m[2]))
   const polygons = []
   let current = []
@@ -150,6 +275,8 @@ function flattenPath(d) {
   let y = 0
   let startX = 0
   let startY = 0
+  let lastCtrl = null
+  let lastCmd = ''
   let command = ''
   let i = 0
   const next = () => tokens[i++]
@@ -163,7 +290,8 @@ function flattenPath(d) {
     const rel = command === command.toLowerCase()
     const ox = rel ? x : 0
     const oy = rel ? y : 0
-    switch (command.toUpperCase()) {
+    const upper = command.toUpperCase()
+    switch (upper) {
       case 'M':
         closeCurrent()
         x = ox + next()
@@ -171,26 +299,43 @@ function flattenPath(d) {
         startX = x
         startY = y
         current.push([x, y])
-        command = rel ? 'l' : 'L' // subsequent pairs are implicit linetos
+        command = rel ? 'l' : 'L'
+        lastCtrl = null
         break
       case 'L':
         x = ox + next()
         y = oy + next()
         current.push([x, y])
+        lastCtrl = null
         break
       case 'H':
         x = ox + next()
         current.push([x, y])
+        lastCtrl = null
         break
       case 'V':
         y = oy + next()
         current.push([x, y])
+        lastCtrl = null
         break
       case 'C': {
         const c1 = [ox + next(), oy + next()]
         const c2 = [ox + next(), oy + next()]
         const end = [ox + next(), oy + next()]
         current.push(...flattenBezier([x, y], [c1, c2], end))
+        lastCtrl = c2
+        ;[x, y] = end
+        break
+      }
+      case 'S': {
+        const c1 =
+          (lastCmd === 'C' || lastCmd === 'S') && lastCtrl
+            ? [2 * x - lastCtrl[0], 2 * y - lastCtrl[1]]
+            : [x, y]
+        const c2 = [ox + next(), oy + next()]
+        const end = [ox + next(), oy + next()]
+        current.push(...flattenBezier([x, y], [c1, c2], end))
+        lastCtrl = c2
         ;[x, y] = end
         break
       }
@@ -198,6 +343,18 @@ function flattenPath(d) {
         const c = [ox + next(), oy + next()]
         const end = [ox + next(), oy + next()]
         current.push(...flattenBezier([x, y], [c], end))
+        lastCtrl = c
+        ;[x, y] = end
+        break
+      }
+      case 'T': {
+        const c =
+          (lastCmd === 'Q' || lastCmd === 'T') && lastCtrl
+            ? [2 * x - lastCtrl[0], 2 * y - lastCtrl[1]]
+            : [x, y]
+        const end = [ox + next(), oy + next()]
+        current.push(...flattenBezier([x, y], [c], end))
+        lastCtrl = c
         ;[x, y] = end
         break
       }
@@ -208,41 +365,119 @@ function flattenPath(d) {
         current.push(...flattenArc(x, y, rx, ry, rot, Boolean(large), Boolean(sweep), ex, ey))
         x = ex
         y = ey
+        lastCtrl = null
         break
       }
       case 'Z':
         x = startX
         y = startY
         closeCurrent()
+        lastCtrl = null
         break
       default:
         throw new Error(`Unsupported path command "${command}" in icon.svg`)
     }
+    lastCmd = upper
   }
   closeCurrent()
   return polygons
 }
 
-function roundedRectPolygon(width, height, r) {
+function roundedRectPolygon(x, y, width, height, r) {
   if (r <= 0)
     return [
-      [0, 0],
-      [width, 0],
-      [width, height],
-      [0, height],
+      [x, y],
+      [x + width, y],
+      [x + width, y + height],
+      [x, y + height],
     ]
+  const rr = Math.min(r, width / 2, height / 2)
   return flattenPath(
-    `M${r} 0H${width - r}A${r} ${r} 0 0 1 ${width} ${r}V${height - r}A${r} ${r} 0 0 1 ${width - r} ${height}` +
-      `H${r}A${r} ${r} 0 0 1 0 ${height - r}V${r}A${r} ${r} 0 0 1 ${r} 0Z`,
+    `M${x + rr} ${y}H${x + width - rr}A${rr} ${rr} 0 0 1 ${x + width} ${y + rr}` +
+      `V${y + height - rr}A${rr} ${rr} 0 0 1 ${x + width - rr} ${y + height}` +
+      `H${x + rr}A${rr} ${rr} 0 0 1 ${x} ${y + height - rr}` +
+      `V${y + rr}A${rr} ${rr} 0 0 1 ${x + rr} ${y}Z`,
   )[0]
 }
 
+function elementPolygons(el, forceSquareRect = false) {
+  if (el.type === 'rect') {
+    return [roundedRectPolygon(el.x, el.y, el.width, el.height, forceSquareRect ? 0 : el.rx)]
+  }
+  return flattenPath(el.d)
+}
+
 // ---------------------------------------------------------------------------------------
-// Rasterization
+// Rasterization & Paint Sampling
 // ---------------------------------------------------------------------------------------
 
-/** Anti-aliased nonzero-winding coverage (0..1 per pixel) for polygons in pixel space. */
-function rasterize(polygons, width, height) {
+function sampleStops(stops, t) {
+  if (t <= stops[0].offset) {
+    const s = stops[0]
+    return [s.color[0], s.color[1], s.color[2], s.opacity]
+  }
+  const last = stops[stops.length - 1]
+  if (t >= last.offset) {
+    return [last.color[0], last.color[1], last.color[2], last.opacity]
+  }
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i]
+    const b = stops[i + 1]
+    if (t >= a.offset && t <= b.offset) {
+      const span = b.offset - a.offset
+      const f = span > 0 ? (t - a.offset) / span : 0
+      return [
+        a.color[0] + (b.color[0] - a.color[0]) * f,
+        a.color[1] + (b.color[1] - a.color[1]) * f,
+        a.color[2] + (b.color[2] - a.color[2]) * f,
+        a.opacity + (b.opacity - a.opacity) * f,
+      ]
+    }
+  }
+  return [last.color[0], last.color[1], last.color[2], last.opacity]
+}
+
+function samplePaint(paint, ux, uy, bbox) {
+  if (paint.kind === 'solid') {
+    return [paint.color[0], paint.color[1], paint.color[2], 1]
+  }
+  const userCoords = paint.units === 'userSpaceOnUse'
+  if (paint.kind === 'linear') {
+    const x1 = userCoords ? paint.x1 : bbox.minX + paint.x1 * bbox.width
+    const y1 = userCoords ? paint.y1 : bbox.minY + paint.y1 * bbox.height
+    const x2 = userCoords ? paint.x2 : bbox.minX + paint.x2 * bbox.width
+    const y2 = userCoords ? paint.y2 : bbox.minY + paint.y2 * bbox.height
+    const dx = x2 - x1
+    const dy = y2 - y1
+    const len2 = dx * dx + dy * dy
+    const rawT = len2 > 0 ? ((ux - x1) * dx + (uy - y1) * dy) / len2 : 0
+    return sampleStops(paint.stops, Math.max(0, Math.min(1, rawT)))
+  }
+  const cx = userCoords ? paint.cx : bbox.minX + paint.cx * bbox.width
+  const cy = userCoords ? paint.cy : bbox.minY + paint.cy * bbox.height
+  const r = userCoords ? paint.r : paint.r * Math.max(bbox.width, bbox.height)
+  const rawT = r > 0 ? Math.hypot(ux - cx, uy - cy) / r : 1
+  return sampleStops(paint.stops, Math.max(0, Math.min(1, rawT)))
+}
+
+function computeBBox(polygons) {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const poly of polygons) {
+    for (const [x, y] of poly) {
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+    }
+  }
+  return { minX, minY, width: Math.max(1e-6, maxX - minX), height: Math.max(1e-6, maxY - minY) }
+}
+
+/** Anti-aliased coverage (0..1 per pixel) for polygons in pixel space. */
+function rasterize(polygons, width, height, { fillRule = 'nonzero', subsamples = 5 } = {}) {
   const edges = []
   let minY = Infinity
   let maxY = -Infinity
@@ -265,14 +500,14 @@ function rasterize(polygons, width, height) {
     }
   }
   const coverage = new Float32Array(width * height)
-  const weight = 1 / SUBSAMPLES
+  const weight = 1 / subsamples
   const firstRow = Math.max(0, Math.floor(minY))
   const lastRow = Math.min(height - 1, Math.ceil(maxY))
 
   for (let py = firstRow; py <= lastRow; py++) {
     const rowOffset = py * width
-    for (let s = 0; s < SUBSAMPLES; s++) {
-      const yc = py + (s + 0.5) / SUBSAMPLES
+    for (let s = 0; s < subsamples; s++) {
+      const yc = py + (s + 0.5) / subsamples
       const crossings = []
       for (const e of edges) {
         if (yc >= e.top && yc < e.bottom) {
@@ -283,7 +518,8 @@ function rasterize(polygons, width, height) {
       let winding = 0
       for (let c = 0; c < crossings.length - 1; c++) {
         winding += crossings[c][1]
-        if (winding === 0) continue
+        const inside = fillRule === 'evenodd' ? (winding & 1) !== 0 : winding !== 0
+        if (!inside) continue
         const a = Math.max(0, crossings[c][0])
         const b = Math.min(width, crossings[c + 1][0])
         if (b <= a) continue
@@ -302,15 +538,6 @@ function rasterize(polygons, width, height) {
   return coverage
 }
 
-/** Composite a solid color through a coverage mask onto straight-alpha RGBA pixels. */
-function paintCoverage(pixels, coverage, [r, g, b]) {
-  for (let i = 0; i < coverage.length; i++) {
-    const src = Math.min(1, coverage[i])
-    if (src <= 0) continue
-    blendPixel(pixels, i * 4, r, g, b, src)
-  }
-}
-
 function blendPixel(pixels, o, r, g, b, srcAlpha) {
   const dstAlpha = pixels[o + 3] / 255
   const outAlpha = srcAlpha + dstAlpha * (1 - srcAlpha)
@@ -321,36 +548,81 @@ function blendPixel(pixels, o, r, g, b, srcAlpha) {
   pixels[o + 3] = outAlpha * 255
 }
 
+function paintElement(pixels, coverage, width, height, el, bbox, toUserCoords) {
+  for (let py = 0; py < height; py++) {
+    const row = py * width
+    for (let px = 0; px < width; px++) {
+      const cov = coverage[row + px]
+      if (cov <= 0) continue
+      const [ux, uy] = toUserCoords(px + 0.5, py + 0.5)
+      const [r, g, b, paintAlpha] = samplePaint(el.paint, ux, uy, bbox)
+      const alpha = Math.min(1, cov) * el.opacity * paintAlpha
+      if (alpha <= 0) continue
+      blendPixel(pixels, (row + px) * 4, r, g, b, alpha)
+    }
+  }
+}
+
 /**
  * Render the icon at `size`×`size` pixels.
  * @param {'rounded' | 'full-bleed' | 'maskable'} shape
- *   rounded    keeps the SVG's corner radius (manifest "any", launch images)
+ *   rounded    keeps the SVG's corner radius (manifest "any", favicon, launch images)
  *   full-bleed fills the whole square (Apple touch icons; iOS applies its own mask)
  *   maskable   full-bleed with the glyph shrunk into the circular safe zone (Android)
  */
-function renderIcon(icon, size, shape) {
+export function renderIcon(icon, size, shape) {
   const scale = size / icon.size
+  const subsamples = size <= 64 ? 8 : 5
   const pixels = new Uint8ClampedArray(size * size * 4)
-  const glyphScale = shape === 'maskable' ? MASKABLE_GLYPH_SCALE : 1
   const center = icon.size / 2
-  const toPixels = (poly) =>
+  const glyphScale = shape === 'maskable' ? MASKABLE_GLYPH_SCALE : 1
+
+  // 1. Background layers rendered cleanly onto an opaque square first, then corner-masked for 'rounded'.
+  const bgToPixels = (poly) => poly.map(([px, py]) => [px * scale, py * scale])
+  const bgToUser = (px, py) => [px / scale, py / scale]
+
+  for (const el of icon.backgroundElements) {
+    if (shape !== 'rounded' && el.roundedOnly) continue
+    // Render background rects square first so stacked gradients never fringe along the rounded corners.
+    const userPolys = elementPolygons(el, el.type === 'rect')
+    const bbox = computeBBox(userPolys)
+    const coverage = rasterize(userPolys.map(bgToPixels), size, size, {
+      fillRule: el.fillRule,
+      subsamples,
+    })
+    paintElement(pixels, coverage, size, size, el, bbox, bgToUser)
+  }
+
+  if (shape === 'rounded' && icon.cornerRadius > 0) {
+    const clipRect = roundedRectPolygon(0, 0, size, size, icon.cornerRadius * scale)
+    const mask = rasterize([clipRect], size, size, { subsamples })
+    for (let i = 0; i < mask.length; i++) {
+      pixels[i * 4 + 3] = Math.round(pixels[i * 4 + 3] * Math.min(1, mask[i]))
+    }
+  }
+
+  // 2. Foreground glyph layers (scaled inward for maskable icons).
+  const glyphToPixels = (poly) =>
     poly.map(([px, py]) => [
       (center + (px - center) * glyphScale) * scale,
       (center + (py - center) * glyphScale) * scale,
     ])
+  const glyphToUser = (px, py) => [
+    center + (px / scale - center) / glyphScale,
+    center + (py / scale - center) / glyphScale,
+  ]
 
-  if (icon.background) {
-    const radius = shape === 'rounded' ? icon.background.rx * scale : 0
-    const rect = roundedRectPolygon(
-      icon.background.width * scale,
-      icon.background.height * scale,
-      radius,
-    )
-    paintCoverage(pixels, rasterize([rect], size, size), icon.background.color)
+  for (const el of icon.glyphElements) {
+    if (shape !== 'rounded' && el.roundedOnly) continue
+    const userPolys = elementPolygons(el)
+    const bbox = computeBBox(userPolys)
+    const coverage = rasterize(userPolys.map(glyphToPixels), size, size, {
+      fillRule: el.fillRule,
+      subsamples,
+    })
+    paintElement(pixels, coverage, size, size, el, bbox, glyphToUser)
   }
-  for (const { d, color } of icon.paths) {
-    paintCoverage(pixels, rasterize(flattenPath(d).map(toPixels), size, size), color)
-  }
+
   return pixels
 }
 
@@ -388,7 +660,7 @@ function renderSplash(icon, width, height) {
 }
 
 // ---------------------------------------------------------------------------------------
-// PNG encoding
+// PNG & ICO encoding
 // ---------------------------------------------------------------------------------------
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
@@ -413,7 +685,7 @@ function chunk(type, data) {
 }
 
 /** Encode straight-alpha RGBA pixels; drops the alpha channel when fully opaque. */
-function encodePng(pixels, width, height) {
+export function encodePng(pixels, width, height) {
   let opaque = true
   for (let o = 3; o < pixels.length; o += 4) {
     if (pixels[o] !== 255) {
@@ -449,11 +721,69 @@ function encodePng(pixels, width, height) {
   ])
 }
 
+/** Encode a 32-bit BGRA BMP DIB frame (bottom-up + 1-bit AND mask) for maximum ICO compatibility. */
+function encodeIcoBmp(pixels, size) {
+  const andRowBytes = Math.ceil(size / 32) * 4
+  const xorBytes = size * size * 4
+  const andBytes = andRowBytes * size
+  const header = Buffer.alloc(40)
+  header.writeUInt32LE(40, 0) // biSize
+  header.writeInt32LE(size, 4) // biWidth
+  header.writeInt32LE(size * 2, 8) // biHeight (XOR + AND masks combined)
+  header.writeUInt16LE(1, 12) // biPlanes
+  header.writeUInt16LE(32, 14) // biBitCount
+  header.writeUInt32LE(0, 16) // BI_RGB
+  header.writeUInt32LE(xorBytes + andBytes, 20) // biSizeImage
+
+  const xor = Buffer.alloc(xorBytes)
+  const and = Buffer.alloc(andBytes)
+  for (let y = 0; y < size; y++) {
+    const srcY = size - 1 - y
+    for (let x = 0; x < size; x++) {
+      const s = (srcY * size + x) * 4
+      const d = (y * size + x) * 4
+      xor[d] = pixels[s + 2] // B
+      xor[d + 1] = pixels[s + 1] // G
+      xor[d + 2] = pixels[s] // R
+      xor[d + 3] = pixels[s + 3] // A
+      if (pixels[s + 3] === 0) {
+        and[y * andRowBytes + (x >> 3)] |= 0x80 >> (x & 7)
+      }
+    }
+  }
+  return Buffer.concat([header, xor, and])
+}
+
+/** Package multiple square icon frames into a single Windows/browser `.ico` container. */
+function encodeIco(frames) {
+  const header = Buffer.alloc(6)
+  header.writeUInt16LE(0, 0)
+  header.writeUInt16LE(1, 2) // ICONDIR type = ICO
+  header.writeUInt16LE(frames.length, 4)
+
+  const dir = Buffer.alloc(frames.length * 16)
+  let offset = 6 + dir.length
+  const payloads = frames.map(({ size, data }, idx) => {
+    const o = idx * 16
+    dir[o] = size >= 256 ? 0 : size
+    dir[o + 1] = size >= 256 ? 0 : size
+    dir[o + 2] = 0
+    dir[o + 3] = 0
+    dir.writeUInt16LE(1, o + 4)
+    dir.writeUInt16LE(32, o + 6)
+    dir.writeUInt32LE(data.length, o + 8)
+    dir.writeUInt32LE(offset, o + 12)
+    offset += data.length
+    return data
+  })
+  return Buffer.concat([header, dir, ...payloads])
+}
+
 // ---------------------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------------------
 
-function write(relativePath, pixels, width, height) {
+function writePng(relativePath, pixels, width, height) {
   const file = path.join(PUBLIC_DIR, relativePath)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const png = encodePng(pixels, width, height)
@@ -468,8 +798,8 @@ function warnIfOutsideMaskableSafeZone(icon) {
   const center = icon.size / 2
   const safeRadius = icon.size * 0.4
   let worst = 0
-  for (const { d } of icon.paths) {
-    for (const poly of flattenPath(d)) {
+  for (const el of icon.glyphElements) {
+    for (const poly of elementPolygons(el)) {
       for (const [x, y] of poly) {
         worst = Math.max(worst, Math.hypot(x - center, y - center) * MASKABLE_GLYPH_SCALE)
       }
@@ -482,27 +812,41 @@ function warnIfOutsideMaskableSafeZone(icon) {
   }
 }
 
-const icon = parseIconSvg(fs.readFileSync(path.join(PUBLIC_DIR, 'icon.svg'), 'utf8'))
-const screens = JSON.parse(fs.readFileSync(SPLASH_CONFIG, 'utf8')).screens
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 
-console.log('Generating PWA icons from public/icon.svg')
-warnIfOutsideMaskableSafeZone(icon)
-for (const size of [192, 512]) {
-  write(`icon-${size}.png`, renderIcon(icon, size, 'rounded'), size, size)
-  write(`icon-maskable-${size}.png`, renderIcon(icon, size, 'maskable'), size, size)
-}
-write('apple-touch-icon.png', renderIcon(icon, 180, 'full-bleed'), 180, 180)
-for (const size of [167, 152]) {
-  write(`apple-touch-icon-${size}.png`, renderIcon(icon, size, 'full-bleed'), size, size)
-}
+if (isMain) {
+  const icon = parseIconSvg(fs.readFileSync(path.join(PUBLIC_DIR, 'icon.svg'), 'utf8'))
+  const screens = JSON.parse(fs.readFileSync(SPLASH_CONFIG, 'utf8')).screens
 
-console.log('Generating iOS launch images')
-fs.rmSync(path.join(PUBLIC_DIR, 'splash'), { recursive: true, force: true })
-for (const screen of screens) {
-  const w = screen.width * screen.ratio
-  const h = screen.height * screen.ratio
-  write(`splash/apple-splash-${w}x${h}.png`, renderSplash(icon, w, h), w, h)
-  if (screen.landscape) {
-    write(`splash/apple-splash-${h}x${w}.png`, renderSplash(icon, h, w), h, w)
+  console.log('Generating favicon & PWA icons from public/icon.svg')
+  warnIfOutsideMaskableSafeZone(icon)
+
+  const icoFrames = [
+    { size: 16, data: encodeIcoBmp(renderIcon(icon, 16, 'rounded'), 16) },
+    { size: 32, data: encodeIcoBmp(renderIcon(icon, 32, 'rounded'), 32) },
+    { size: 48, data: encodePng(renderIcon(icon, 48, 'rounded'), 48, 48) },
+  ]
+  const icoBuffer = encodeIco(icoFrames)
+  fs.writeFileSync(path.join(PUBLIC_DIR, 'favicon.ico'), icoBuffer)
+  console.log(`  ${'favicon.ico'.padEnd(44)} 16/32/48  ${(icoBuffer.length / 1024).toFixed(1)} KB`)
+
+  for (const size of [192, 512]) {
+    writePng(`icon-${size}.png`, renderIcon(icon, size, 'rounded'), size, size)
+    writePng(`icon-maskable-${size}.png`, renderIcon(icon, size, 'maskable'), size, size)
+  }
+  writePng('apple-touch-icon.png', renderIcon(icon, 180, 'full-bleed'), 180, 180)
+  for (const size of [167, 152]) {
+    writePng(`apple-touch-icon-${size}.png`, renderIcon(icon, size, 'full-bleed'), size, size)
+  }
+
+  console.log('Generating iOS launch images')
+  fs.rmSync(path.join(PUBLIC_DIR, 'splash'), { recursive: true, force: true })
+  for (const screen of screens) {
+    const w = screen.width * screen.ratio
+    const h = screen.height * screen.ratio
+    writePng(`splash/apple-splash-${w}x${h}.png`, renderSplash(icon, w, h), w, h)
+    if (screen.landscape) {
+      writePng(`splash/apple-splash-${h}x${w}.png`, renderSplash(icon, h, w), h, w)
+    }
   }
 }
