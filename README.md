@@ -98,7 +98,7 @@ See [AGENTS.md](AGENTS.md) for a detailed map, conventions, and invariants, and
 ### Step 1: Clone the Repository & Prepare Host Directories
 
 ```bash
-git clone <your-repo-url> musync
+git clone https://github.com/edwardyliu/musync.git musync
 cd musync
 
 # Check your host UID/GID so container permissions match
